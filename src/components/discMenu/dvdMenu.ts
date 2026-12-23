@@ -2,9 +2,13 @@ import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client';
 import { DocumentManager } from '../documentManager';
 import type { DiscMenu, DiscMenuHost, DiscMenuKey } from './discMenu';
-import { sendRequest } from './discMenuApi';
+import { getErrorStatus, sendRequest } from './discMenuApi';
 import { type DvdMenuState, getNextButton } from './dvdMenuState';
 import { wait } from './wait';
+
+/** How long to try to reach the server again, in milliseconds. */
+const RECONNECT_TIME = 30000;
+const RECONNECT_INTERVAL = 1000;
 
 /** A menu on the screen. */
 interface ShownMenu {
@@ -104,6 +108,45 @@ export class DvdMenu implements DiscMenu {
         this.sessionId = state.SessionId;
 
         return state;
+    }
+
+    /**
+     * Have the disc go on. The network may be gone for a while.
+     * @param state - what the disc shows
+     * @param path - what has happened to that
+     * @param params - more about what has happened
+     * @returns what the disc shows next, or null if the menu was closed
+     */
+    private async goOn(
+        state: DvdMenuState,
+        path: string,
+        params?: object
+    ): Promise<DvdMenuState | null> {
+        const startTime = Date.now();
+
+        while (!this.isClosed) {
+            try {
+                return await this.post(`DvdMenus/${state.SessionId}/${path}`, {
+                    ...params,
+                    number: state.Number
+                });
+            } catch (err) {
+                // Without a status, the server couldn't be reached. A proxy may
+                // say so in its place.
+                const isUnreachable = (getErrorStatus(err) ?? 502) > 501;
+                const isTooLate = Date.now() - startTime > RECONNECT_TIME;
+
+                if (!isUnreachable || isTooLate) {
+                    throw err;
+                }
+
+                console.warn('A request of the menu failed', path, err);
+            }
+
+            await wait(RECONNECT_INTERVAL);
+        }
+
+        return null;
     }
 
     // End the session on the server.
@@ -213,12 +256,12 @@ export class DvdMenu implements DiscMenu {
 
         try {
             const [next] = await Promise.all([
-                this.post(`DvdMenus/${state.SessionId}/Buttons/${button}`),
+                this.goOn(state, `Buttons/${button}`),
                 // Give the viewer some time to see that the button was pressed.
                 wait(200)
             ]);
 
-            if (this.menu !== menu) {
+            if (!next || this.menu !== menu) {
                 // The menu was closed meanwhile.
                 return;
             }
@@ -249,16 +292,16 @@ export class DvdMenu implements DiscMenu {
         }
 
         if (result.hasEnded) {
-            return this.post(`DvdMenus/${state.SessionId}/TitleEnded`);
+            return this.goOn(state, 'TitleEnded');
         }
 
         // Stopping early goes back to the menu, as a remote control's menu
         // button does.
-        const next = await this.post(`DvdMenus/${state.SessionId}/Menu`, {
+        const next = await this.goOn(state, 'Menu', {
             positionTicks: result.positionTicks
         });
 
         // Without a menu, the disc starts the same title again.
-        return next.MediaSourceId === state.MediaSourceId ? null : next;
+        return next?.MediaSourceId === state.MediaSourceId ? null : next;
     }
 }

@@ -47,6 +47,7 @@ describe('DvdMenu', () => {
             createButton({ ButtonDown: 3, ButtonUp: 1 }),
             createButton({ ButtonUp: 2, PressOnSelect: true })
         ],
+        Number: 1,
         ScreenId: 'main',
         SelectedButton: 1,
         SessionId: 'session',
@@ -57,9 +58,16 @@ describe('DvdMenu', () => {
     const createTitle = (mediaSourceId: string): DvdMenuState =>
         ({
             MediaSourceId: mediaSourceId,
+            Number: 2,
             SessionId: 'session',
             Type: 'Title'
         }) as DvdMenuState;
+
+    // Without a status, the server couldn't be reached.
+    const createError = (status?: number): Error =>
+        Object.assign(new Error('failed'), {
+            response: status ? { status } : undefined
+        });
 
     const getRequests = (method: string): string[] =>
         request.mock.calls
@@ -203,7 +211,9 @@ describe('DvdMenu', () => {
 
         disc.press('Enter');
         await vi.advanceTimersByTimeAsync(199);
-        expect(getRequests('POST')[1]).toBe('DvdMenus/session/Buttons/1?');
+        expect(getRequests('POST')[1]).toBe(
+            'DvdMenus/session/Buttons/1?number=1'
+        );
         expect(getOverlay()).toBe(
             getOverlayUrl('main', 'button=1&pressed=true')
         );
@@ -226,7 +236,9 @@ describe('DvdMenu', () => {
         disc.press('Down');
         disc.press('Down');
 
-        expect(getRequests('POST')[1]).toBe('DvdMenus/session/Buttons/3?');
+        expect(getRequests('POST')[1]).toBe(
+            'DvdMenus/session/Buttons/3?number=1'
+        );
     });
 
     test('should have nothing to press in a menu without buttons', async () => {
@@ -267,8 +279,8 @@ describe('DvdMenu', () => {
             [createTitle('movie')]
         ]);
         expect(getRequests('POST').slice(2)).toEqual([
-            'DvdMenus/session/Menu?positionTicks=5',
-            'DvdMenus/session/TitleEnded?'
+            'DvdMenus/session/Menu?positionTicks=5&number=2',
+            'DvdMenus/session/TitleEnded?number=2'
         ]);
         expect(onEnd).toHaveBeenCalledExactlyOnceWith();
         expect(getRequests('DELETE')).toEqual(['DvdMenus/session?']);
@@ -329,8 +341,8 @@ describe('DvdMenu', () => {
         await vi.advanceTimersByTimeAsync(200);
 
         expect(getRequests('POST').slice(1)).toEqual([
-            'DvdMenus/session/Buttons/1?',
-            'DvdMenus/session/TitleEnded?'
+            'DvdMenus/session/Buttons/1?number=1',
+            'DvdMenus/session/TitleEnded?number=2'
         ]);
     });
 
@@ -406,7 +418,7 @@ describe('DvdMenu', () => {
 
     test('should fail when the server fails', async () => {
         const { disc, onEnd } = await open(menu);
-        const error = new Error('Network Error');
+        const error = createError(404);
 
         request.mockRejectedValue(error);
         disc.press('Enter');
@@ -414,5 +426,69 @@ describe('DvdMenu', () => {
 
         expect(screen.isRemoved).toBe(true);
         expect(onEnd).toHaveBeenCalledExactlyOnceWith(error);
+    });
+
+    test('should try again after a title if the network is gone', async () => {
+        playTitle.mockImplementation(async () => {
+            request
+                .mockRejectedValueOnce(createError())
+                .mockRejectedValueOnce(createError(502));
+
+            return { hasEnded: true, positionTicks: 9 };
+        });
+        await open(createTitle('movie'), menu);
+        expect(addDiscMenuScreen).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(getRequests('POST').slice(1)).toEqual(
+            Array(3).fill('DvdMenus/session/TitleEnded?number=2')
+        );
+        expect(addDiscMenuScreen).toHaveBeenCalledTimes(1);
+    });
+
+    test('should try again after a key if the network is gone', async () => {
+        playTitle.mockReturnValue(defer<null>().promise);
+
+        const { disc } = await open(menu, createTitle('movie'));
+
+        request.mockRejectedValueOnce(createError());
+        disc.press('Enter');
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(getRequests('POST').slice(1)).toEqual(
+            Array(2).fill('DvdMenus/session/Buttons/1?number=1')
+        );
+        expect(playTitle).toHaveBeenCalledTimes(1);
+    });
+
+    test('should give up if the network stays away', async () => {
+        const { disc, onEnd } = await open(menu);
+        const error = createError();
+
+        request.mockRejectedValue(error);
+        disc.press('Enter');
+        await vi.advanceTimersByTimeAsync(29000);
+
+        expect(onEnd).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3000);
+
+        expect(onEnd).toHaveBeenCalledExactlyOnceWith(error);
+    });
+
+    test('should stop trying when it gets closed', async () => {
+        playTitle.mockImplementation(async () => {
+            request.mockRejectedValueOnce(createError());
+
+            return { hasEnded: true, positionTicks: 9 };
+        });
+
+        const { disc, onEnd } = await open(createTitle('movie'), menu);
+
+        disc.close();
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(getRequests('POST')).toHaveLength(2);
+        expect(onEnd).toHaveBeenCalledExactlyOnceWith();
+        expect(getRequests('DELETE')).toHaveLength(1);
     });
 });

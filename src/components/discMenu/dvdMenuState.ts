@@ -16,6 +16,11 @@ export interface DvdMenuButton {
 /** Where the server's DVD player is on the disc. */
 export interface DvdMenuState {
     SessionId: string;
+    /**
+     * Goes up with each request that has the disc go on. The server counts only
+     * one for each number.
+     */
+    Number: number;
     Type: 'Stopped' | 'Menu' | 'Title';
     /** The menu screen. Its pictures only change when this does. */
     ScreenId?: string | null;

@@ -27,6 +27,7 @@ describe('getNextButton', () => {
         AspectRatio: 16 / 9,
         Buttons: [createButton(2, 2, 1, 5), createButton(1, 1, 0, 2)],
         Height: 480,
+        Number: 1,
         RunTimeTicks: 0,
         SelectedButton: 1,
         SessionId: 'session',
