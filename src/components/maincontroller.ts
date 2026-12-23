@@ -29,6 +29,7 @@ import { PlaybackManager, type PlaybackState } from './playbackManager';
 import { CommandHandler } from './commandHandler';
 import { getMaxBitrateSupport } from './codecSupportHelper';
 import { DiscMenuController } from './discMenu/discMenuController';
+import { IdleTimeout } from './idleTimeout';
 import type { BusMessageType, PlayRequest, StreamInfo } from '~/types/global';
 
 window.castReceiverContext = cast.framework.CastReceiverContext.getInstance();
@@ -980,6 +981,13 @@ if (!import.meta.env.PROD) {
     );
 } else {
     window.castReceiverContext.setLoggerLevel(cast.framework.LoggerLevel.NONE);
+    // IdleTimeout does this instead, because the framework would also time out
+    // in the menu of a disc.
+    options.disableIdleTimeout = true;
+    window.castReceiverContext.addEventListener(
+        cast.framework.system.EventType.READY,
+        () => IdleTimeout.start()
+    );
 }
 
 options.useShakaForHls = true;

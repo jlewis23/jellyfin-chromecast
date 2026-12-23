@@ -140,6 +140,13 @@ declare global {
     }
 }
 
+declare module 'chromecast-caf-receiver/cast.framework' {
+    interface CastReceiverContext {
+        // The types leave this one out, so it may not be there forever.
+        isRemoteControl?(): boolean;
+    }
+}
+
 declare module 'chromecast-caf-receiver/cast.framework.messages' {
     // eslint-disable-next-line @typescript-eslint/no-empty-object-type
     interface MediaInformationCustomData extends JellyfinMediaInformationCustomData {}

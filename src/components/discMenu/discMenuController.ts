@@ -9,6 +9,7 @@ import { AppStatus } from '../../types/appStatus';
 import type { DiscMenuChange, DiscMenuRequest } from '../../types/global';
 import { hasVideoSupport } from '../codecSupportHelper';
 import { DocumentManager } from '../documentManager';
+import { IdleTimeout } from '../idleTimeout';
 import { reportPlaybackStopped } from '../jellyfinActions';
 import { JellyfinApi } from '../jellyfinApi';
 import { PlaybackManager } from '../playbackManager';
@@ -169,6 +170,7 @@ export abstract class DiscMenuController {
         if (!PlaybackManager.playbackState.isDiscTitle) {
             DocumentManager.hideDiscMenu(AppStatus.Waiting);
             DocumentManager.startBackdropInterval();
+            IdleTimeout.restart();
         }
     }
 
@@ -197,6 +199,7 @@ export abstract class DiscMenuController {
      */
     static press(key: DiscMenuKey): void {
         if (this.disc && !this.title) {
+            IdleTimeout.restart();
             this.disc.menu?.press(key);
         }
     }
@@ -444,6 +447,7 @@ export abstract class DiscMenuController {
         DocumentManager.showDiscMenu();
         PlaybackManager.resetPlaylist();
         PlaybackManager.resetPlaybackScope();
+        IdleTimeout.restart();
     }
 
     /**
