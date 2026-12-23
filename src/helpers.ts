@@ -130,6 +130,13 @@ export function getSenderReportingData(
             ? mediaSource.MediaStreams
             : [];
 
+        // The item only knows about the main title of a disc.
+        if (playbackState.isDiscTitle && !mediaSource) {
+            nowPlayingItem.Chapters = [];
+            nowPlayingItem.MediaStreams =
+                playbackState.mediaSource?.MediaStreams ?? [];
+        }
+
         nowPlayingItem.MediaType = item.MediaType;
         nowPlayingItem.Type = item.Type;
         nowPlayingItem.Name = item.Name;
@@ -813,6 +820,19 @@ export function broadcastToMessageBus(message: BusMessage): void {
     window.castReceiverContext.sendCustomMessage(
         'urn:x-cast:com.connectsdk',
         window.senderId,
+        message
+    );
+}
+
+/**
+ * Send a message to all connected senders, and not only to the one that sent
+ * the last command
+ * @param message - to send
+ */
+export function broadcastToAllSenders(message: BusMessage): void {
+    window.castReceiverContext.sendCustomMessage(
+        'urn:x-cast:com.connectsdk',
+        undefined,
         message
     );
 }

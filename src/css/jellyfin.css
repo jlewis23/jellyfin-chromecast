@@ -19,8 +19,10 @@ body {
 #waiting-container-backdrop,
 .waiting > #video-player,
 .details > #video-player,
+.disc-menu > #video-player,
 .detailContent,
-.detailLogo {
+.detailLogo,
+#disc-menu {
     /* There is an open bug on the chromecast, transitions are buggy and sometimes are not triggered.
     opacity: 0;
     -webkit-transition: opacity .25s ease-in-out;
@@ -293,6 +295,69 @@ body {
 .details #waiting-container-backdrop {
     /* opacity: 1; */
     display: initial;
+}
+
+/* The menu of a disc, over everything else */
+#disc-menu {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    background-color: #000;
+}
+
+.disc-menu > #disc-menu {
+    display: flex;
+}
+
+/* As large as fits, in 4:3 or 16:9. Old Chromecasts know neither aspect-ratio
+   nor min(). */
+.disc-menu-screen {
+    position: relative;
+    width: 100vw;
+    max-width: 133.33vh;
+    height: 75vw;
+    max-height: 100vh;
+}
+
+.disc-menu-screen.wide {
+    max-width: 177.78vh;
+    height: 56.25vw;
+}
+
+.disc-menu-screen > * {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* A highlight makes no sense without the picture behind it. */
+.disc-menu-screen.loading > img {
+    visibility: hidden;
+}
+
+.disc-menu-spinner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    margin: -32px 0 0 -32px;
+    animation: disc-menu-spin 1s linear infinite;
+}
+
+/* There is something to see. */
+.disc-menu-screen:not(.loading) ~ .disc-menu-spinner {
+    display: none;
+}
+
+@keyframes disc-menu-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* stylelint-disable selector-type-no-unknown */

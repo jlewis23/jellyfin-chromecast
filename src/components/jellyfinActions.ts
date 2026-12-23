@@ -16,6 +16,7 @@ import { getSenderReportingData, broadcastToMessageBus } from '../helpers';
 import { AppStatus } from '../types/appStatus';
 import { JellyfinApi } from './jellyfinApi';
 import { DocumentManager } from './documentManager';
+import { DiscMenuController } from './discMenu/discMenuController';
 import { PlaybackManager, type PlaybackState } from './playbackManager';
 import type {
     BusMessageType,
@@ -71,6 +72,11 @@ export async function reportPlaybackStart(
     // TODO move the responsibility to the caller.
     DocumentManager.clearBackdropInterval();
 
+    // This video was still loading when the menu of a disc opened.
+    if (DiscMenuController.isWaitingForTitle()) {
+        return;
+    }
+
     broadcastToMessageBus({
         //TODO: convert these to use a defined type in the type field
         data: getSenderReportingData(state, reportingParams),
@@ -98,6 +104,15 @@ export async function reportPlaybackProgress(
     reportToServer = true,
     broadcastEventName: BusMessageType = 'playbackprogress'
 ): Promise<void> {
+    // The menu of a disc has no progress, only a volume.
+    if (DiscMenuController.isWaitingForTitle()) {
+        if (broadcastEventName !== 'volumechange') {
+            return;
+        }
+
+        reportToServer = false;
+    }
+
     broadcastToMessageBus({
         data: getSenderReportingData(state, reportingParams),
         type: broadcastEventName

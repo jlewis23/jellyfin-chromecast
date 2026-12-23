@@ -277,6 +277,12 @@ export abstract class DocumentManager {
      * @param status - to set
      */
     public static setAppStatus(status: AppStatus): void {
+        // Whatever was still under way when the menu of a disc opened must not
+        // cover it. Only hideDiscMenu ends this status.
+        if (this.status === AppStatus.DiscMenu) {
+            return;
+        }
+
         this.status = status;
         document.body.className = status;
     }
@@ -288,6 +294,43 @@ export abstract class DocumentManager {
     public static getAppStatus(): AppStatus {
         return this.status;
     }
+
+    // DISC MENUS
+
+    /**
+     * Show the menu of a disc, or a spinner for as long as it has no screen.
+     * It lies over everything else until hideDiscMenu.
+     */
+    public static showDiscMenu(): void {
+        this.clearBackdropInterval();
+        this.setAppStatus(AppStatus.DiscMenu);
+    }
+
+    /**
+     * Go on to something else than the menu of a disc
+     * @param status - status to change to
+     */
+    public static hideDiscMenu(status: AppStatus): void {
+        this.status = AppStatus.Unset;
+        this.setAppStatus(status);
+    }
+
+    /**
+     * Add the screen that a disc's menu is shown on. The spinner stays until
+     * the class "loading" is removed from it.
+     * @param layers - what the screen consists of, from back to front
+     * @returns the screen
+     */
+    public static addDiscMenuScreen(...layers: HTMLElement[]): HTMLElement {
+        const screen = document.createElement('div');
+
+        screen.className = 'disc-menu-screen loading';
+        screen.append(...layers);
+        this.getElementById('disc-menu').prepend(screen);
+
+        return screen;
+    }
+    /* /DISC MENUS */
 
     // BACKDROP LOGIC
 

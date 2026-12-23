@@ -1,6 +1,7 @@
 import { getReportingParams, TicksPerSecond } from '../helpers';
 import type {
     DataMessage,
+    DiscMenuRequest,
     DisplayRequest,
     PlayRequest,
     SeekRequest,
@@ -20,6 +21,7 @@ import {
 import { reportPlaybackProgress } from './jellyfinActions';
 import { PlaybackManager } from './playbackManager';
 import { DocumentManager } from './documentManager';
+import { DiscMenuController } from './discMenu/discMenuController';
 
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export abstract class CommandHandler {
@@ -28,6 +30,10 @@ export abstract class CommandHandler {
         DisplayContent: CommandHandler.displayContentHandler,
         Identify: CommandHandler.IdentifyHandler,
         InstantMix: CommandHandler.instantMixHandler,
+        MoveDown: () => DiscMenuController.press('Down'),
+        MoveLeft: () => DiscMenuController.press('Left'),
+        MoveRight: () => DiscMenuController.press('Right'),
+        MoveUp: () => DiscMenuController.press('Up'),
         Mute: CommandHandler.MuteHandler,
         NextTrack: CommandHandler.nextTrackHandler,
         Pause: CommandHandler.PauseHandler,
@@ -37,10 +43,12 @@ export abstract class CommandHandler {
         PlayPause: CommandHandler.PlayPauseHandler,
         PreviousTrack: CommandHandler.previousTrackHandler,
         Seek: CommandHandler.SeekHandler,
+        Select: () => DiscMenuController.press('Enter'),
         SetAudioStreamIndex: CommandHandler.setAudioStreamIndexHandler,
         SetRepeatMode: CommandHandler.SetRepeatModeHandler,
         SetSubtitleStreamIndex: CommandHandler.setSubtitleStreamIndexHandler,
         SetVolume: CommandHandler.SetVolumeHandler,
+        ShowDiscMenu: CommandHandler.showDiscMenuHandler,
         Shuffle: CommandHandler.shuffleHandler,
         Stop: CommandHandler.StopHandler,
         ToggleMute: CommandHandler.ToggleMuteHandler,
@@ -49,6 +57,16 @@ export abstract class CommandHandler {
         VolumeDown: CommandHandler.VolumeDownHandler,
         VolumeUp: CommandHandler.VolumeUpHandler
     };
+
+    // These are about the video in the player. The menu of a disc has none.
+    private static videoCommands = new Set([
+        'Pause',
+        'PlayPause',
+        'Seek',
+        'SetAudioStreamIndex',
+        'SetSubtitleStreamIndex',
+        'Unpause'
+    ]);
 
     static configure(playerManager: framework.PlayerManager): void {
         this.playerManager = playerManager;
@@ -59,6 +77,7 @@ export abstract class CommandHandler {
     }
 
     static playNowHandler(data: DataMessage): void {
+        DiscMenuController.close();
         translateItems(data, data.options as PlayRequest, data.command);
     }
 
@@ -67,6 +86,7 @@ export abstract class CommandHandler {
     }
 
     static shuffleHandler(data: DataMessage): void {
+        DiscMenuController.close();
         shuffle(
             data,
             data.options as PlayRequest,
@@ -75,6 +95,7 @@ export abstract class CommandHandler {
     }
 
     static instantMixHandler(data: DataMessage): void {
+        DiscMenuController.close();
         instantMix(
             data,
             data.options as PlayRequest,
@@ -83,9 +104,13 @@ export abstract class CommandHandler {
     }
 
     static displayContentHandler(data: DataMessage): void {
-        if (PlaybackManager.isIdle()) {
+        if (PlaybackManager.isIdle() && !DiscMenuController.isOpen()) {
             DocumentManager.showItemId((data.options as DisplayRequest).ItemId);
         }
+    }
+
+    static showDiscMenuHandler(data: DataMessage): void {
+        DiscMenuController.open(data.options as DiscMenuRequest);
     }
 
     static nextTrackHandler(): void {
@@ -136,11 +161,14 @@ export abstract class CommandHandler {
 
     static IdentifyHandler(): void {
         if (!PlaybackManager.isPlaying()) {
-            if (!PlaybackManager.isBuffering()) {
-                DocumentManager.setAppStatus(AppStatus.Waiting);
-            }
+            // The menu of a disc stays, and so does a title that it loads.
+            if (!DiscMenuController.isOpen()) {
+                if (!PlaybackManager.isBuffering()) {
+                    DocumentManager.setAppStatus(AppStatus.Waiting);
+                }
 
-            DocumentManager.startBackdropInterval();
+                DocumentManager.startBackdropInterval();
+            }
         } else {
             // When a client connects send back the initial device state (volume etc) via a playbackstop message
             reportPlaybackProgress(
@@ -150,6 +178,8 @@ export abstract class CommandHandler {
                 'playbackstop'
             );
         }
+
+        DiscMenuController.report();
     }
 
     static SeekHandler(data: DataMessage): void {
@@ -170,7 +200,9 @@ export abstract class CommandHandler {
     }
 
     static StopHandler(): void {
-        this.playerManager.stop();
+        if (!DiscMenuController.stop()) {
+            this.playerManager.stop();
+        }
     }
 
     static PlayPauseHandler(): void {
@@ -200,11 +232,26 @@ export abstract class CommandHandler {
     // We should avoid using a defaulthandler that has a purpose other than informing the dev/user
     // Currently all unhandled commands will be treated as play commands.
     static defaultHandler(data: DataMessage): void {
-        translateItems(data, data.options as PlayRequest, 'play');
+        const options = data.options as PlayRequest;
+
+        // The menu of a disc stays if there is nothing to play.
+        if (options.items?.length) {
+            DiscMenuController.close();
+            translateItems(data, options, 'play');
+        }
     }
 
     static processMessage(data: DataMessage, command: string): void {
         const commandHandler = this.supportedCommands[command];
+
+        if (
+            DiscMenuController.isWaitingForTitle() &&
+            this.videoCommands.has(command)
+        ) {
+            console.log(`Ignoring command "${command}" in the menu of a disc`);
+
+            return;
+        }
 
         if (typeof commandHandler === 'function') {
             console.debug(

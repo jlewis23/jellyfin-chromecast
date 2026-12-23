@@ -18,6 +18,7 @@ import type {
 
 type BusMessageType =
     | 'connectionerror'
+    | 'discmenuchange'
     | 'error'
     | 'playbackerror'
     | 'playbackprogress'
@@ -27,11 +28,20 @@ type BusMessageType =
     | 'repeatmodechange'
     | 'volumechange';
 
+// What the senders get to know about the menu of a disc
+export interface DiscMenuChange {
+    // Menu: it is on the screen, or about to be.
+    // Title: a video that it started plays, or is about to.
+    State: 'Closed' | 'Menu' | 'Title';
+    // Busy: the server runs as many menus as it can.
+    Error?: 'Busy' | 'Failed';
+}
+
 // Messagebus message
 export interface BusMessage {
     type: BusMessageType;
     message?: string;
-    data?: string;
+    data?: string | DiscMenuChange;
 }
 
 //
@@ -51,6 +61,14 @@ export interface PlayRequest {
     audioStreamIndex?: number;
     subtitleStreamIndex?: number;
     liveStreamId?: string;
+    // Whether the menu of a disc started this. The media source can be any
+    // video on the disc then, and not only the movie that the item is about.
+    isDiscTitle?: boolean;
+}
+
+export interface DiscMenuRequest {
+    items: BaseItemDto[];
+    language?: string;
 }
 
 export interface DisplayRequest {
@@ -71,6 +89,7 @@ export interface SeekRequest {
 export interface DataMessage {
     options:
         | PlayRequest
+        | DiscMenuRequest
         | DisplayRequest
         | SetIndexRequest
         | SetRepeatModeRequest
