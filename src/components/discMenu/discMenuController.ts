@@ -43,6 +43,11 @@ interface OpenTitle {
      * knows no position before that.
      */
     hasStarted: boolean;
+    /**
+     * Whether the player has got to the stream that was loaded last. Until
+     * then, it can still tell about the end of the video before.
+     */
+    isInPlayer: boolean;
     /** Lets the menu go on, or tells it with null that it was closed. */
     resolve: (result: DiscTitleResult | null) => void;
 }
@@ -138,7 +143,7 @@ export abstract class DiscMenuController {
         }
 
         this.clearPlayer();
-        // This also stops a video that is still loading.
+        // A video that is still loading only stops once it has loaded.
         PlaybackManager.stop();
         this.report();
 
@@ -212,7 +217,18 @@ export abstract class DiscMenuController {
     static onTitleLoad(startPositionTicks: number): void {
         if (this.title) {
             this.title.hasStarted = false;
+            this.title.isInPlayer = false;
             this.title.positionTicks = startPositionTicks;
+        }
+    }
+
+    /**
+     * Take note that the player begins to load what it was given last. It has
+     * told about the end of the video before by now.
+     */
+    static onPlayerLoading(): void {
+        if (this.title && PlaybackManager.playbackState.isDiscTitle) {
+            this.title.isInPlayer = true;
         }
     }
 
@@ -249,12 +265,23 @@ export abstract class DiscMenuController {
      * @param reason - why it ended
      */
     static onTitleFinished(reason?: framework.events.EndedReason): void {
-        // Otherwise it's about the video that was there before.
-        if (PlaybackManager.playbackState.isDiscTitle) {
+        // Otherwise it's about the video that was there before. If that was
+        // still loading, the player says that it failed.
+        if (this.title?.isInPlayer) {
             this.endTitle(
                 reason === 'END_OF_STREAM',
                 reason === 'ERROR' ? 'Failed' : undefined
             );
+        }
+    }
+
+    /**
+     * Go back to the menu when the player can't load a title. It doesn't tell
+     * that about a video that another one has replaced.
+     */
+    static onLoadFailed(): void {
+        if (PlaybackManager.playbackState.isDiscTitle) {
+            this.endTitle(false, 'Failed');
         }
     }
 
@@ -349,6 +376,7 @@ export abstract class DiscMenuController {
         const result = new Promise<DiscTitleResult | null>((resolve) => {
             this.title = {
                 hasStarted: false,
+                isInPlayer: false,
                 positionTicks: title.StartPositionTicks,
                 resolve,
                 title
@@ -376,13 +404,6 @@ export abstract class DiscMenuController {
         const hasChanged = this.watch();
         let error: DiscMenuError;
         let hasLoaded = false;
-
-        // Otherwise the end of the last video could be taken for this one's.
-        await PlaybackManager.waitUntilIdle();
-
-        if (hasChanged()) {
-            return;
-        }
 
         try {
             hasLoaded = await PlaybackManager.playFromOptions({

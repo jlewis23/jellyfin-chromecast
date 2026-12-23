@@ -270,9 +270,14 @@ window.playerManager.addEventListener(
             event.detailedErrorCode ===
             cast.framework.events.DetailedErrorCode.LOAD_FAILED
         ) {
-            DiscMenuController.onTitleFinished('ERROR');
+            DiscMenuController.onLoadFailed();
         }
     }
+);
+
+window.playerManager.addEventListener(
+    cast.framework.events.EventType.PLAYER_LOADING,
+    (): void => DiscMenuController.onPlayerLoading()
 );
 
 // Notify of playback start as soon as the media is playing. Only then is the tick position good.

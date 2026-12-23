@@ -17,6 +17,9 @@ export class FakePlayer {
     /** How long it takes to stop, in milliseconds. */
     stopTime = 10;
     time = 0;
+    private isLoading = false;
+    // What it is told while a video loads has to wait until that has loaded.
+    private isStopQueued = false;
     readonly load = vi.fn(
         async (request: {
             currentTime?: number;
@@ -26,10 +29,11 @@ export class FakePlayer {
             await wait(1);
 
             if (this.media) {
-                this.finish('INTERRUPTED');
+                this.finish(this.isLoading ? 'ERROR' : 'INTERRUPTED');
             }
 
             this.media = request.media;
+            this.isLoading = true;
             this.state = 'BUFFERING';
             this.emit('PLAYER_LOADING');
         }
@@ -42,6 +46,12 @@ export class FakePlayer {
     readonly seek = vi.fn();
     readonly stop = vi.fn(async (): Promise<void> => {
         const media = this.media;
+
+        if (this.isLoading) {
+            this.isStopQueued = true;
+
+            return;
+        }
 
         await wait(this.stopTime);
 
@@ -88,9 +98,17 @@ export class FakePlayer {
      * @param time - position in seconds
      */
     async start(time = 0): Promise<void> {
+        this.isLoading = false;
         this.state = 'PLAYING';
         this.time = time;
         this.emit('PLAYER_LOAD_COMPLETE');
+
+        if (this.isStopQueued) {
+            this.finish('STOPPED');
+
+            return;
+        }
+
         this.emit('PLAY');
         this.emit('PLAYING');
         this.emit('TIME_UPDATE');
@@ -134,6 +152,8 @@ export class FakePlayer {
     finish(endedReason: string, events = ['MEDIA_FINISHED']): void {
         const currentMediaTime = this.time;
 
+        this.isLoading = false;
+        this.isStopQueued = false;
         this.media = null;
         this.state = 'IDLE';
         this.time = 0;

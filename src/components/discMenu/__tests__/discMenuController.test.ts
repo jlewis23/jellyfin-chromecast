@@ -394,32 +394,55 @@ describe('DiscMenuController', () => {
             });
         });
 
-        test('should wait until the last video has stopped', async () => {
+        test('should not wait for a video that takes long to stop', async () => {
             await receiver.playItem('file');
-            player.stopTime = 1000;
+            player.stopTime = 60000;
 
             const onEnd = await receiver.startTitle(await receiver.openMenu());
 
-            expect(receiver.getLoadedSources()).toEqual(['file']);
-
-            await vi.advanceTimersByTimeAsync(1000);
-            expect(receiver.getLoadedSources()).toEqual(['file', 'bonus']);
-
-            // The end of the last video was not the end of this one.
             await player.start(30);
+            await vi.advanceTimersByTimeAsync(60000);
+
+            expect(receiver.getLoadedSources()).toEqual(['file', 'bonus']);
             expect(onEnd).not.toHaveBeenCalled();
             expect(receiver.getScreen()).toBe('playing-with-controls');
         });
 
-        test('should not wait forever for the last video', async () => {
-            await receiver.playItem('file');
-            player.stopTime = 3600000;
-            await receiver.startTitle(await receiver.openMenu());
-            expect(receiver.getLoadedSources()).toEqual(['file']);
+        test.each(['a video', 'a title'])(
+            'should not fail because of %s that was still loading',
+            async (last) => {
+                if (last === 'a video') {
+                    receiver.send('PlayNow', { items: [items.file] });
+                    await settle();
+                }
 
-            await vi.advanceTimersByTimeAsync(5000);
-            expect(receiver.getLoadedSources()).toEqual(['file', 'bonus']);
-        });
+                const menu = await receiver.openMenu();
+
+                if (last === 'a title') {
+                    await receiver.startTitle(menu);
+                    receiver.send('Stop');
+                    await settle();
+                }
+
+                // The player says that the last one failed.
+                const onEnd = await receiver.startTitle(menu, movie);
+
+                expect(receiver.getLoadedSources()).toHaveLength(2);
+                expect(onEnd).not.toHaveBeenCalled();
+
+                await player.start();
+                expect(receiver.getScreen()).toBe('playing-with-controls');
+                expect(receiver.getStates().slice(-1)).toEqual([
+                    { State: 'Title' }
+                ]);
+
+                player.end();
+                await settle();
+                expect(onEnd).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ hasEnded: true })
+                );
+            }
+        );
 
         test('should tell the senders about the right video', async () => {
             await receiver.startTitle(await receiver.openMenu());
@@ -538,6 +561,23 @@ describe('DiscMenuController', () => {
             await settle();
 
             expect(onEnd).toHaveBeenCalledExactlyOnceWith(notPlayed);
+        });
+
+        test('should lead back if the player does not even begin', async () => {
+            const menu = await receiver.openMenu();
+
+            player.load.mockImplementationOnce(async () => {
+                player.emit('MEDIA_FINISHED', { endedReason: 'ERROR' });
+                player.emit('ERROR', { detailedErrorCode: 905 });
+            });
+
+            const onEnd = await receiver.startTitle(menu);
+
+            expect(onEnd).toHaveBeenCalledExactlyOnceWith(notPlayed);
+            expect(receiver.getStates()[2]).toEqual({
+                Error: 'Failed',
+                State: 'Menu'
+            });
         });
 
         test('should lead back once if the player fails', async () => {
@@ -792,20 +832,6 @@ describe('DiscMenuController', () => {
                 { State: 'Title' },
                 { State: 'Menu' }
             ]);
-        });
-
-        test('should not load a title that was not wanted for long', async () => {
-            await receiver.playItem('file');
-            player.stopTime = 1000;
-
-            const onEnd = await receiver.startTitle(await receiver.openMenu());
-
-            // The player is still busy with the last video.
-            receiver.send('Stop');
-            await vi.advanceTimersByTimeAsync(5000);
-
-            expect(onEnd).toHaveBeenCalledExactlyOnceWith(notPlayed);
-            expect(receiver.getLoadedSources()).toEqual(['file']);
         });
 
         test('should let a title play on if its menu fails', async () => {
