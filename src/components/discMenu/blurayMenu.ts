@@ -28,6 +28,12 @@ const RECONNECT_TIME = 30000;
 const RECONNECT_INTERVAL = 1000;
 
 /**
+ * How often to try after that while a title plays, in milliseconds. The server
+ * keeps the menu for hours then.
+ */
+const TITLE_RECONNECT_INTERVAL = 5000;
+
+/**
  * How many pictures may fail to draw before the menu closes. After each, a new
  * connection brings the whole picture again.
  */
@@ -56,6 +62,9 @@ export class BlurayMenu implements DiscMenu {
     private isClosed = false;
     private lastRequest: Promise<void> = Promise.resolve();
     private lastVideoNumber: number | undefined;
+    // When the connection was lost, or since when the viewer has been waiting
+    // for it.
+    private lostTime: number | undefined;
     // Shows what has changed, while the menu is on the screen.
     private onUpdate: (() => void) | undefined;
     private screen: HTMLElement | undefined;
@@ -234,22 +243,24 @@ export class BlurayMenu implements DiscMenu {
      * Keep up with what the menu shows, also while a title plays
      */
     private async receiveUpdates(): Promise<void> {
-        let lostTime: number | undefined;
-
         while (!this.hasStopped) {
             const hasMenuEnded = await this.receiveUntilLost(() => {
-                lostTime = undefined;
+                this.lostTime = undefined;
             });
 
-            lostTime ??= Date.now();
+            this.lostTime ??= Date.now();
 
-            if (hasMenuEnded || Date.now() - lostTime > RECONNECT_TIME) {
+            const isLostForLong = Date.now() - this.lostTime > RECONNECT_TIME;
+
+            if (hasMenuEnded || (isLostForLong && this.onUpdate)) {
                 break;
             }
 
             // The menu stays open for a while, so a short network failure does
-            // no harm.
-            await wait(RECONNECT_INTERVAL);
+            // no harm. Neither does a long one during a title.
+            await wait(
+                isLostForLong ? TITLE_RECONNECT_INTERVAL : RECONNECT_INTERVAL
+            );
         }
 
         this.stop();
@@ -414,6 +425,9 @@ export class BlurayMenu implements DiscMenu {
         screen.classList.add('wide');
         this.screen = screen;
         this.hasShownMenu = false;
+        // If the connection was lost during a title, the viewer only starts to
+        // wait for it now.
+        this.lostTime &&= Date.now();
 
         try {
             return await new Promise<BlurayMenuVideo | null>(

@@ -582,6 +582,42 @@ describe('BlurayMenu', () => {
         expect(screen.isRemoved).toBe(true);
     });
 
+    describe('without a connection during a title', () => {
+        let onEnd: ReturnType<typeof vi.fn>;
+        let result: ReturnType<typeof defer<DiscTitleResult>>;
+
+        beforeEach(async () => {
+            result = defer<DiscTitleResult>();
+            playTitle.mockReturnValueOnce(result.promise);
+            ({ onEnd } = await open([movie]));
+            server.isReachable = false;
+            server.disconnect();
+            await vi.advanceTimersByTimeAsync(3600000);
+        });
+
+        test('should still have the menu once the device is back', async () => {
+            server.isReachable = true;
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(server.connections).toBe(2);
+
+            result.resolve({ hasEnded: false, positionTicks: 5 });
+            server.showVideo(menu);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(playBackground).toHaveBeenCalledTimes(1);
+            expect(onEnd).not.toHaveBeenCalled();
+        });
+
+        test('should wait for the server as in any menu once the title is over', async () => {
+            result.resolve({ hasEnded: true, positionTicks: 9 });
+            await vi.advanceTimersByTimeAsync(29000);
+            expect(onEnd).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(8000);
+            expect(onEnd).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+        });
+    });
+
     test('should fail if the server stays away', async () => {
         const { onEnd } = await open([menu]);
 
