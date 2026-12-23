@@ -29,6 +29,11 @@ type DiscMenuError = DiscMenuChange['Error'];
 
 /** A disc whose menu is open, also while one of its titles plays. */
 interface OpenDisc {
+    /**
+     * The last title, if it played to its end and the viewer has done nothing
+     * since. What is queued comes next then, once the disc is done.
+     */
+    endedTitle?: DiscTitle;
     /** Not there until the server has told what kind of disc it is. */
     menu?: DiscMenu;
 }
@@ -142,6 +147,7 @@ export abstract class DiscMenuController {
             );
         }
 
+        PlaybackManager.resetPlaylist();
         this.clearPlayer();
         // A video that is still loading only stops once it has loaded.
         PlaybackManager.stop();
@@ -154,7 +160,7 @@ export abstract class DiscMenuController {
             error = getErrorStatus(err) === 503 ? 'Busy' : 'Failed';
         }
 
-        if (this.disc === disc) {
+        if (this.disc === disc && !this.goOn()) {
             this.close(error);
         }
     }
@@ -177,6 +183,22 @@ export abstract class DiscMenuController {
             DocumentManager.startBackdropInterval();
             IdleTimeout.restart();
         }
+    }
+
+    /**
+     * Close the menu for what was queued since it opened, if there is anything
+     * @returns `true` if so
+     */
+    static playQueue(): boolean {
+        if (!this.disc || !PlaybackManager.hasNextItem()) {
+            return false;
+        }
+
+        this.close();
+        // No repeat mode leads back to the disc.
+        PlaybackManager.forgetCurrentItem();
+
+        return PlaybackManager.playNextItem(true);
     }
 
     /**
@@ -205,6 +227,7 @@ export abstract class DiscMenuController {
     static press(key: DiscMenuKey): void {
         if (this.disc && !this.title) {
             IdleTimeout.restart();
+            this.disc.endedTitle = undefined;
             this.disc.menu?.press(key);
         }
     }
@@ -341,6 +364,11 @@ export abstract class DiscMenuController {
 
         const item = response.data;
         const host: DiscMenuHost = {
+            onMenu: () => {
+                if (this.disc === disc) {
+                    this.goOn();
+                }
+            },
             playTitle: (title) => this.playTitle(disc, item, title),
             reportFailure: () => {
                 if (this.disc === disc) {
@@ -370,6 +398,14 @@ export abstract class DiscMenuController {
         title: DiscTitle
     ): Promise<DiscTitleResult | null> {
         if (this.disc !== disc) {
+            return null;
+        }
+
+        // A disc without a menu may repeat its movie forever.
+        if (
+            disc.endedTitle?.MediaSourceId === title.MediaSourceId &&
+            this.goOn()
+        ) {
             return null;
         }
 
@@ -434,7 +470,7 @@ export abstract class DiscMenuController {
         hasPlayedToEnd = false,
         error?: DiscMenuError
     ): void {
-        if (!this.title) {
+        if (!this.disc || !this.title) {
             return;
         }
 
@@ -444,12 +480,14 @@ export abstract class DiscMenuController {
             : this.title.positionTicks;
 
         this.changes++;
+        this.disc.endedTitle = hasPlayedToEnd ? title : undefined;
         this.title = null;
 
         if (PlaybackManager.playbackState.isDiscTitle) {
             this.reportStop(positionTicks);
         }
 
+        PlaybackManager.forgetCurrentItem();
         this.clearPlayer();
         this.report(error);
         resolve({
@@ -462,11 +500,26 @@ export abstract class DiscMenuController {
     }
 
     /**
+     * Go on with the queue after a title, as after any other video. This is for
+     * when the disc is done: a title can also lead to another one, such as a
+     * logo to the movie.
+     * @returns `true` if there was something queued
+     */
+    private static goOn(): boolean {
+        if (!this.disc?.endedTitle) {
+            return false;
+        }
+
+        this.disc.endedTitle = undefined;
+
+        return this.playQueue();
+    }
+
+    /**
      * Forget the video in the player, and make room for the menu
      */
     private static clearPlayer(): void {
         DocumentManager.showDiscMenu();
-        PlaybackManager.resetPlaylist();
         PlaybackManager.resetPlaybackScope();
         IdleTimeout.restart();
     }

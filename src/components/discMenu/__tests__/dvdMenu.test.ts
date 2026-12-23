@@ -23,6 +23,7 @@ describe('DvdMenu', () => {
         getUri: (path: string, params?: Record<string, string>): string =>
             `${path}?${new URLSearchParams(params)}`
     } as unknown as Api;
+    const onMenu = vi.fn();
     const playTitle = vi.fn<() => Promise<DiscTitleResult | null>>();
     let images: FakeElement[];
     let screen: FakeElement;
@@ -85,7 +86,7 @@ describe('DvdMenu', () => {
         const disc = new DvdMenu(
             api,
             { Id: 'item' },
-            { playTitle, reportFailure: vi.fn() },
+            { onMenu, playTitle, reportFailure: vi.fn() },
             'de'
         );
         const onEnd = vi.fn();
@@ -113,6 +114,7 @@ describe('DvdMenu', () => {
         vi.useFakeTimers();
         images = [];
         request.mockReset();
+        onMenu.mockReset();
         playTitle.mockReset();
         addDiscMenuScreen.mockReset().mockImplementation(() => {
             screen = new FakeElement();
@@ -282,6 +284,35 @@ describe('DvdMenu', () => {
         expect(getOverlay()).toBe(getOverlayUrl('main', 'button=2'));
     });
 
+    test('should tell when the disc comes to a menu', async () => {
+        playTitle.mockImplementation(async () => {
+            expect(onMenu).not.toHaveBeenCalled();
+
+            return { hasEnded: true, positionTicks: 9 };
+        });
+        await open(createTitle('logo'), createTitle('movie'), menu);
+
+        expect(playTitle).toHaveBeenCalledTimes(2);
+        expect(onMenu).toHaveBeenCalledTimes(1);
+    });
+
+    test('should not show a menu that something else replaces', async () => {
+        playTitle.mockImplementation(async () => {
+            onMenu.mockImplementationOnce(() => disc.close());
+
+            return { hasEnded: true, positionTicks: 9 };
+        });
+
+        const { disc, onEnd } = await open(menu, createTitle('movie'), menu);
+
+        disc.press('Enter');
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(addDiscMenuScreen).toHaveBeenCalledTimes(1);
+        expect(onEnd).toHaveBeenCalledExactlyOnceWith();
+        expect(getRequests('DELETE')).toHaveLength(1);
+    });
+
     test('should ignore keys until the next menu is there', async () => {
         playTitle.mockImplementation(async () => {
             // The answer to how the title ended takes its time.
@@ -357,7 +388,7 @@ describe('DvdMenu', () => {
         const disc = new DvdMenu(
             api,
             { Id: 'item' },
-            { playTitle, reportFailure: vi.fn() }
+            { onMenu, playTitle, reportFailure: vi.fn() }
         );
         const answer = defer<{ data: DvdMenuState }>();
 

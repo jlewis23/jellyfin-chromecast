@@ -138,6 +138,12 @@ export class DvdMenu implements DiscMenu {
      * @returns what the disc shows next, or null if the menu was closed
      */
     private async showMenu(state: DvdMenuState): Promise<DvdMenuState | null> {
+        this.host.onMenu();
+
+        if (this.isClosed) {
+            return null;
+        }
+
         const background = document.createElement('img');
         const overlay = document.createElement('img');
         const screen = DocumentManager.addDiscMenuScreen(background, overlay);

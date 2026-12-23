@@ -114,7 +114,9 @@ export abstract class CommandHandler {
     }
 
     static nextTrackHandler(): void {
-        if (PlaybackManager.hasNextItem()) {
+        if (DiscMenuController.isOpen()) {
+            DiscMenuController.playQueue();
+        } else if (PlaybackManager.hasNextItem()) {
             PlaybackManager.playNextItem(true);
         }
     }

@@ -186,22 +186,16 @@ describe('commands around the menu of a disc', () => {
             expect(receiver.getScreen()).toBe('disc-menu');
         });
 
-        test('should not queue anything behind a title', async () => {
-            receiver.send('PlayNext', { items: [items.file] });
-            await receiver.startTitle(menu);
-            receiver.send('PlayLast', { items: [items.file] });
-            await settle();
-            await player.start(30);
+        test('should leave the menu alone without a queue', async () => {
             receiver.send('NextTrack');
-            await settle();
-            player.end();
-            await settle();
+            await receiver.startTitle(menu);
+            await player.start(30);
             receiver.send('NextTrack');
             receiver.send('PreviousTrack');
             await settle();
 
             expect(receiver.getLoadedSources()).toEqual(['bonus']);
-            expect(receiver.getScreen()).toBe('disc-menu');
+            expect(menu.close).not.toHaveBeenCalled();
         });
     });
 

@@ -252,11 +252,13 @@ window.playerManager.addEventListener(
         }
 
         // Its menu is closed by now, but the repeat mode still isn't for it.
-        const isDiscTitle = playbackState.isDiscTitle;
+        if (playbackState.isDiscTitle) {
+            PlaybackManager.forgetCurrentItem();
+        }
 
         PlaybackManager.resetPlaybackScope();
 
-        if (isDiscTitle || !PlaybackManager.playNextItem()) {
+        if (!PlaybackManager.playNextItem()) {
             PlaybackManager.resetPlaylist();
             PlaybackManager.onStop();
         }
@@ -620,10 +622,6 @@ export async function translateItems(
 
     const result = await translateRequestedItems(options.items, playNow);
 
-    if (hasDiscMenuChanged()) {
-        return;
-    }
-
     if (result.Items) {
         options.items = result.Items;
     }
@@ -632,7 +630,7 @@ export async function translateItems(
         for (let i = 0, length = options.items.length; i < length; i++) {
             PlaybackManager.enqueue(options.items[i]);
         }
-    } else {
+    } else if (!hasDiscMenuChanged()) {
         PlaybackManager.playFromOptions(data.options);
     }
 }

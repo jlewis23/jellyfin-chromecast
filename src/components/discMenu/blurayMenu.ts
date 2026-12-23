@@ -437,6 +437,12 @@ export class BlurayMenu implements DiscMenu {
 
                             shown = video;
                             this.hasShownMenu = true;
+                            this.host.onMenu();
+
+                            if (this.isClosed) {
+                                return;
+                            }
+
                             this.playBackground(background, video, () => {
                                 hideSpinner();
 

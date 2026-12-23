@@ -3,6 +3,7 @@ import { defer } from '../../__tests__/fakes/defer';
 import {
     FakeBlurayMenu,
     FakeDvdMenu,
+    type FakeMenu,
     menus
 } from '../../__tests__/fakes/fakeMenus';
 import type { FakePlayer } from '../../__tests__/fakes/fakePlayer';
@@ -808,6 +809,171 @@ describe('DiscMenuController', () => {
             expect(onEnd).toHaveBeenCalledTimes(1);
             expect(receiver.getMessages('connectionerror')).toHaveLength(0);
             expect(receiver.getStates()).toHaveLength(3);
+        });
+    });
+
+    describe('queue', () => {
+        const queue = async (): Promise<void> => {
+            receiver.send('PlayLast', { items: [items.file] });
+            await settle();
+        };
+
+        const finishTitle = async (): Promise<void> => {
+            await player.start(30);
+            player.end();
+            await settle();
+        };
+
+        test('should go on when the disc is back at its menu', async () => {
+            const menu = await receiver.openMenu();
+
+            await queue();
+            await receiver.startTitle(menu);
+            await finishTitle();
+            // The disc isn't done yet, such as after a logo.
+            await receiver.startTitle(menu, movie);
+            await finishTitle();
+            expect(receiver.getLoadedSources()).toEqual(['bonus', 'bluray']);
+
+            menu.host.onMenu();
+            await settle();
+            await player.start();
+
+            expect(receiver.getLoadedSources()).toEqual([
+                'bonus',
+                'bluray',
+                'file'
+            ]);
+            expect(menu.close).toHaveBeenCalledTimes(1);
+            expect(receiver.getStates().slice(-2)).toEqual([
+                { State: 'Menu' },
+                { State: 'Closed' }
+            ]);
+            expect(receiver.getScreen()).toBe('playing-with-controls');
+            expect(getStopReports()).toHaveLength(2);
+        });
+
+        test.each<[string, (menu: FakeMenu) => void]>([
+            ['ends', (menu): void => menu.onEnd.resolve(undefined)],
+            ['fails', (menu): void => menu.onEnd.reject(new Error('gone'))],
+            ['repeats it', (menu): unknown => menu.host.playTitle(bonus)]
+        ])('should go on if the disc %s after a title', async (_, onDone) => {
+            const menu = await receiver.openMenu();
+
+            await receiver.startTitle(menu);
+            await queue();
+            await finishTitle();
+            onDone(menu);
+            await settle();
+
+            expect(receiver.getLoadedSources()).toEqual(['bonus', 'file']);
+            expect(receiver.getStates().slice(-1)).toEqual([
+                { State: 'Closed' }
+            ]);
+        });
+
+        test('should leave the viewer alone in the menu', async () => {
+            const menu = await receiver.openMenu();
+
+            await queue();
+            menu.host.onMenu();
+
+            // The viewer goes back to the menu,
+            await receiver.startTitle(menu);
+            await player.start(30);
+            receiver.send('Stop');
+            await settle();
+            menu.host.onMenu();
+
+            // or uses it already when it tells that it is there.
+            await receiver.startTitle(menu);
+            await finishTitle();
+            receiver.send('MoveDown');
+            menu.host.onMenu();
+            await settle();
+
+            expect(receiver.getLoadedSources()).toEqual(['bonus', 'bonus']);
+            expect(menu.close).not.toHaveBeenCalled();
+
+            // It is still the next after a title that comes to its end.
+            await receiver.startTitle(menu);
+            await finishTitle();
+            menu.host.onMenu();
+            await settle();
+            expect(receiver.getLoadedSources().slice(-1)).toEqual(['file']);
+        });
+
+        test('should not follow a title that the disc has left behind', async () => {
+            const menu = await receiver.openMenu();
+
+            await receiver.startTitle(menu);
+            await finishTitle();
+            menu.host.onMenu();
+            await queue();
+            menu.host.onMenu();
+            await settle();
+
+            expect(receiver.getLoadedSources()).toEqual(['bonus']);
+            expect(receiver.getScreen()).toBe('disc-menu');
+        });
+
+        test.each(['RepeatNone', 'RepeatOne', 'RepeatAll'])(
+            'should go on with NextTrack (%s)',
+            async (repeatMode) => {
+                receiver.send('SetRepeatMode', { RepeatMode: repeatMode });
+
+                const onEnd = await receiver.startTitle(
+                    await receiver.openMenu()
+                );
+
+                await player.start(30);
+                player.playTo(100);
+                await queue();
+                receiver.send('NextTrack');
+                await settle();
+                await player.start();
+
+                expect(onEnd).toHaveBeenCalledExactlyOnceWith(null);
+                expect(receiver.getLoadedSources()).toEqual(['bonus', 'file']);
+                expect(receiver.getScreen()).toBe('playing-with-controls');
+                expect(receiver.getStates().slice(-1)).toEqual([
+                    { State: 'Closed' }
+                ]);
+                expect(getStopReports()).toEqual([
+                    expect.objectContaining({
+                        MediaSourceId: 'bonus',
+                        PositionTicks: 100 * second
+                    })
+                ]);
+            }
+        );
+
+        test('should not start when the viewer closes the menu', async () => {
+            await receiver.openMenu();
+            await queue();
+            receiver.send('Stop');
+            await settle();
+            expect(player.load).not.toHaveBeenCalled();
+            expect(receiver.getScreen()).toBe('waiting');
+
+            // As after any other video that was stopped.
+            receiver.send('NextTrack');
+            await settle();
+            expect(receiver.getLoadedSources()).toEqual(['file']);
+        });
+
+        test('should go on after a title whose menu has failed', async () => {
+            const menu = await receiver.openMenu();
+
+            await receiver.startTitle(menu);
+            await player.start(30);
+            await queue();
+            menu.onEnd.reject(new Error('Network Error'));
+            await settle();
+            player.end();
+            await settle();
+
+            expect(receiver.getLoadedSources()).toEqual(['bonus', 'file']);
         });
     });
 

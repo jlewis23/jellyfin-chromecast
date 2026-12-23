@@ -142,10 +142,16 @@ export abstract class PlaybackManager {
     private static playFromOptionsInternal(
         options: PlayRequest
     ): Promise<boolean> {
+        // The menu of a disc has already stopped what was there before.
         const stopPlayer =
-            this.activePlaylist && this.activePlaylist.length > 0;
+            !options.isDiscTitle &&
+            this.activePlaylist &&
+            this.activePlaylist.length > 0;
 
-        this.activePlaylist = options.items;
+        // What was queued since the menu opened comes after the disc.
+        this.activePlaylist = options.isDiscTitle
+            ? [...options.items, ...this.activePlaylist]
+            : options.items;
         this.activePlaylistIndex = options.startIndex ?? 0;
 
         console.log('Loaded new playlist:', this.activePlaylist);
@@ -163,6 +169,16 @@ export abstract class PlaybackManager {
     static resetPlaylist(): void {
         this.activePlaylistIndex = -1;
         this.activePlaylist = [];
+    }
+
+    /**
+     * Forget the current item and those before it, but not what comes next
+     */
+    static forgetCurrentItem(): void {
+        this.activePlaylist = this.activePlaylist.slice(
+            this.activePlaylistIndex + 1
+        );
+        this.activePlaylistIndex = -1;
     }
 
     // If there are items in the queue after the current one
@@ -400,8 +416,8 @@ export abstract class PlaybackManager {
      * @returns item and index, or null to end playback
      */
     static getNextPlaybackItemInfo(): ItemIndex | null {
-        // After a title of a disc comes its menu, whatever is in the queue and
-        // the repeat mode is.
+        // What comes after a title is up to the disc, whatever the repeat mode
+        // is. The queue goes on when the disc is done.
         if (this.activePlaylist.length < 1 || DiscMenuController.isOpen()) {
             return null;
         }

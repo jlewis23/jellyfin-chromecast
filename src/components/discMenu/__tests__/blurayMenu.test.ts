@@ -143,6 +143,7 @@ describe('BlurayMenu', () => {
     const context = { clearRect: vi.fn(), drawImage: vi.fn() };
     const closePicture = vi.fn();
     const decode = vi.fn();
+    const onMenu = vi.fn();
     const playTitle = vi.fn<() => Promise<DiscTitleResult | null>>();
     const reportFailure = vi.fn();
     const request = vi.fn();
@@ -182,7 +183,7 @@ describe('BlurayMenu', () => {
         const disc = new BlurayMenu(
             api,
             { Id: 'item' },
-            { playTitle, reportFailure },
+            { onMenu, playTitle, reportFailure },
             'de'
         );
         const onEnd = vi.fn();
@@ -220,6 +221,7 @@ describe('BlurayMenu', () => {
             context.clearRect,
             context.drawImage,
             decode,
+            onMenu,
             playBackground,
             playTitle,
             reportFailure,
@@ -379,6 +381,35 @@ describe('BlurayMenu', () => {
         await open([movie], [movie]);
 
         expect(playTitle).toHaveBeenCalledTimes(2);
+    });
+
+    test('should tell when the disc comes to a menu', async () => {
+        playTitle.mockImplementation(async () => {
+            expect(onMenu).not.toHaveBeenCalled();
+
+            return { hasEnded: true, positionTicks: 9 };
+        });
+        await open([trailer], [movie], [menu]);
+
+        expect(playTitle).toHaveBeenCalledTimes(2);
+        expect(onMenu).toHaveBeenCalledTimes(1);
+
+        // The next menu is not the one that the title led to.
+        server.showVideo(menu);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(onMenu).toHaveBeenCalledTimes(2);
+    });
+
+    test('should not show a menu that something else replaces', async () => {
+        const { disc, onEnd } = await open();
+
+        onMenu.mockImplementationOnce(() => disc.close());
+        server.showVideo(menu);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(playBackground).not.toHaveBeenCalled();
+        expect(onEnd).toHaveBeenCalledExactlyOnceWith();
+        expect(server.openConnections).toBe(0);
     });
 
     test('should give the decoder back before a title starts', async () => {
@@ -656,7 +687,7 @@ describe('BlurayMenu', () => {
         const disc = new BlurayMenu(
             api,
             { Id: 'item' },
-            { playTitle, reportFailure }
+            { onMenu, playTitle, reportFailure }
         );
 
         request.mockReturnValueOnce(defer().promise);
@@ -754,7 +785,7 @@ describe('BlurayMenu', () => {
         const disc = new BlurayMenu(
             api,
             { Id: 'item' },
-            { playTitle, reportFailure }
+            { onMenu, playTitle, reportFailure }
         );
         const answer = defer<unknown>();
 

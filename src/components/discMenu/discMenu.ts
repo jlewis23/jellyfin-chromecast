@@ -22,6 +22,11 @@ export interface DiscTitleResult {
 
 /** What a menu needs from the app around it. */
 export interface DiscMenuHost {
+    /**
+     * Takes note that the disc has come to a menu, where it waits for the
+     * viewer. This closes the disc if something else is to come next.
+     */
+    onMenu: () => void;
     /** Plays a title. The result is null if the menu was closed meanwhile. */
     playTitle: (title: DiscTitle) => Promise<DiscTitleResult | null>;
     /** Tells the viewer about a failure that the menu survives. */
