@@ -101,6 +101,15 @@ describe('videos that others replace', () => {
         expect(receiver.getScreen()).toBe('waiting');
     });
 
+    test('should show the waiting screen if the server is gone', async () => {
+        await receiver.playItem('file');
+        server.reportPlaybackStopped.mockRejectedValue(new Error('gone'));
+        receiver.send('Stop');
+        await settle();
+
+        expect(receiver.getScreen()).toBe('waiting');
+    });
+
     test('should show the waiting screen if one can not be loaded', async () => {
         receiver.send('PlayNow', { items: [items.file] });
         await settle();

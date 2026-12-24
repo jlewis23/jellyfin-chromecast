@@ -230,12 +230,16 @@ window.playerManager.addEventListener(
 
         const { playSessionId } = playbackState;
 
-        await reportPlaybackStopped(playbackState, {
-            ...getReportingParams(playbackState),
-            PositionTicks:
-                (mediaFinishedEvent.currentMediaTime ??
-                    getCurrentPositionTicks(playbackState)) * TicksPerSecond
-        });
+        try {
+            await reportPlaybackStopped(playbackState, {
+                ...getReportingParams(playbackState),
+                PositionTicks:
+                    (mediaFinishedEvent.currentMediaTime ??
+                        getCurrentPositionTicks(playbackState)) * TicksPerSecond
+            });
+        } catch (err) {
+            console.error('Failed to report the end of a video', err);
+        }
 
         // The server ends its work on the video before it answers. The next one
         // may play by then.
