@@ -136,11 +136,12 @@ export abstract class PlaybackManager {
     }
 
     /**
-     * Wait until the player has stopped, which takes it a moment
-     * @returns promise that resolves then, or after five seconds at the latest
+     * Wait until the player has stopped, which takes it a moment. If it still
+     * loads a video, it only stops after that.
+     * @returns promise that resolves then, or after 15 seconds at the latest
      */
     static async waitUntilIdle(): Promise<void> {
-        for (let i = 0; i < 50 && !this.isIdle(); i++) {
+        for (let i = 0; i < 150 && !this.isIdle(); i++) {
             await wait(100);
         }
     }
