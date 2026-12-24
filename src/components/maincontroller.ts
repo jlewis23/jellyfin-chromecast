@@ -233,9 +233,10 @@ window.playerManager.addEventListener(
         try {
             await reportPlaybackStopped(playbackState, {
                 ...getReportingParams(playbackState),
-                PositionTicks:
+                PositionTicks: Math.round(
                     (mediaFinishedEvent.currentMediaTime ??
                         getCurrentPositionTicks(playbackState)) * TicksPerSecond
+                )
             });
         } catch (err) {
             console.error('Failed to report the end of a video', err);
@@ -600,13 +601,18 @@ export async function changeStream(
             isDiscTitle,
             liveStreamId: state.liveStreamId,
             mediaSourceId: state.mediaSourceId,
-            startPositionTicks: ticks,
+            // The player's time has more digits than the server takes.
+            startPositionTicks: Math.round(ticks),
             subtitleStreamIndex:
                 params.SubtitleStreamIndex ?? state.subtitleStreamIndex
         });
     } finally {
-        if (isDiscTitle && !hasLoaded && !hasDiscMenuChanged()) {
-            DiscMenuController.onStreamChangeFailed();
+        if (!hasLoaded && !hasDiscMenuChanged()) {
+            state.isChangingStream = false;
+
+            if (isDiscTitle) {
+                DiscMenuController.onStreamChangeFailed();
+            }
         }
     }
 }

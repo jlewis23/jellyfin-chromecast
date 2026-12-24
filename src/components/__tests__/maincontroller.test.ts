@@ -8,7 +8,13 @@ import {
     settle,
     startReceiver
 } from './fakes/fakeReceiver';
-import { getStopReports, items, server, serverApi } from './fakes/fakeServer';
+import {
+    getPlaybackInfoQueries,
+    getStopReports,
+    items,
+    server,
+    serverApi
+} from './fakes/fakeServer';
 
 vi.mock('@jellyfin/sdk/lib/utils/api', () => serverApi);
 vi.mock('../discMenu/blurayMenu', () => ({ BlurayMenu: FakeBlurayMenu }));
@@ -117,5 +123,22 @@ describe('videos that others replace', () => {
         await vi.advanceTimersByTimeAsync(5000);
 
         expect(receiver.getScreen()).toBe('waiting');
+    });
+
+    test('should send positions without fractions', async () => {
+        await receiver.playItem('file');
+        player.playTo(5409.717408);
+        receiver.send('SetAudioStreamIndex', { index: 2 });
+        await settle();
+        expect(getPlaybackInfoQueries().pop()?.StartTimeTicks).toBe(
+            54097174080
+        );
+
+        await player.start(5409.717408);
+        receiver.send('Stop');
+        await settle();
+        expect(getStopReports()).toEqual([
+            expect.objectContaining({ PositionTicks: 54097174080 })
+        ]);
     });
 });
