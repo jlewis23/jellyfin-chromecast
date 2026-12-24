@@ -115,10 +115,14 @@ export class FakeReceiver {
         this.emit('SHUTDOWN', {});
     }
 
-    send(command: string, options: Record<string, unknown> = {}): void {
+    send(
+        command: string,
+        options: Record<string, unknown> = {},
+        accessToken = 'token'
+    ): void {
         this.onMessage?.({
             data: {
-                accessToken: 'token',
+                accessToken,
                 command,
                 maxBitrate: 1000,
                 options,

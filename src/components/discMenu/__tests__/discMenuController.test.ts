@@ -16,6 +16,7 @@ import {
 import {
     bonus,
     createMediaSource,
+    getMediaInfoApi,
     getPlaybackInfoQueries,
     getStopReports,
     items,
@@ -194,6 +195,18 @@ describe('DiscMenuController', () => {
     });
 
     describe('titles', () => {
+        test('should play for the user who has opened the menu', async () => {
+            const menu = await receiver.openMenu();
+
+            // Another viewer connects, and the disc goes on by itself.
+            receiver.send('Identify', {}, 'other');
+            await receiver.startTitle(menu);
+
+            expect(getMediaInfoApi.mock.lastCall?.[0].accessToken).toBe(
+                'token'
+            );
+        });
+
         test('should play in the normal player', async () => {
             await receiver.startTitle(await receiver.openMenu());
 

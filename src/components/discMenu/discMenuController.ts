@@ -1,3 +1,4 @@
+import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client';
 import { getUserLibraryApi } from '@jellyfin/sdk/lib/utils/api';
 import {
@@ -29,6 +30,11 @@ type DiscMenuError = DiscMenuChange['Error'];
 
 /** A disc whose menu is open, also while one of its titles plays. */
 interface OpenDisc {
+    /**
+     * The connection of the user who has opened the menu. The next message may
+     * come from another one.
+     */
+    api: Api;
     /**
      * The last title, if it played to its end and the viewer has done nothing
      * since. What is queued comes next then, once the disc is done.
@@ -133,7 +139,7 @@ export abstract class DiscMenuController {
             return;
         }
 
-        const disc: OpenDisc = {};
+        const disc: OpenDisc = { api: JellyfinApi.jellyfinApi };
         let error: DiscMenuError;
 
         this.changeDisc(disc);
@@ -346,9 +352,7 @@ export abstract class DiscMenuController {
         disc: OpenDisc,
         request: DiscMenuRequest
     ): Promise<void> {
-        // The menu belongs to the user who opened it. The next message may come
-        // from another one.
-        const api = JellyfinApi.jellyfinApi;
+        const { api } = disc;
         const itemId = request.items?.[0]?.Id;
 
         if (!itemId) {
@@ -423,23 +427,27 @@ export abstract class DiscMenuController {
         this.report();
         // The result doesn't wait for this, since the viewer can go back to the
         // menu before the title has loaded.
-        this.loadTitle(item, title);
+        this.loadTitle(disc, item, title);
 
         return result;
     }
 
     /**
      * Give a title to the player, or go back to the menu if that fails
-     * @param item - the disc's item
+     * @param disc - the disc
+     * @param item - its item
      * @param title - the title
      */
     private static async loadTitle(
+        disc: OpenDisc,
         item: BaseItemDto,
         title: DiscTitle
     ): Promise<void> {
         const hasChanged = this.watch();
         let error: DiscMenuError;
         let hasLoaded = false;
+
+        JellyfinApi.setApi(disc.api);
 
         try {
             hasLoaded = await PlaybackManager.playFromOptions({

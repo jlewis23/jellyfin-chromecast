@@ -70,11 +70,15 @@ export const server = {
 
 const getServer = (): typeof server => server;
 
+/** Tells which connections the app has used to ask for videos. */
+export const getMediaInfoApi =
+    vi.fn<(api: { accessToken: string }) => typeof server>(getServer);
+
 /** Takes the place of the functions of the SDK. */
 export const serverApi = {
     getInstantMixApi: getServer,
     getItemsApi: getServer,
-    getMediaInfoApi: getServer,
+    getMediaInfoApi,
     getPlaystateApi: getServer,
     getSessionApi: getServer,
     getTvShowsApi: getServer,
@@ -109,6 +113,8 @@ export const createMediaSource = (query: PlaybackInfoDto): MediaSourceInfo => ({
  * Forget all requests, and answer the next ones as a server does
  */
 export function resetServer(): void {
+    getMediaInfoApi.mockClear();
+
     for (const request of Object.values(server)) {
         request.mockReset().mockImplementation(() => answer({}));
     }
