@@ -62,6 +62,7 @@ export abstract class PlaybackManager {
     private static playerManager: framework.PlayerManager;
     private static activePlaylist: BaseItemDto[];
     private static activePlaylistIndex: number;
+    private static isLoadPending = false;
 
     static playbackState: PlaybackState = {
         audioStreamIndex: null,
@@ -116,6 +117,22 @@ export abstract class PlaybackManager {
             this.playerManager.getPlayerState() ===
             cast.framework.messages.PlayerState.IDLE
         );
+    }
+
+    /**
+     * Check whether the player has yet to get to what it was given last. Until
+     * then, it can still tell about the end of the video before.
+     * @returns `true` if so
+     */
+    static isWaitingForPlayer(): boolean {
+        return this.isLoadPending;
+    }
+
+    /**
+     * Take note that the player has got to what it was given last
+     */
+    static onPlayerLoading(): void {
+        this.isLoadPending = false;
     }
 
     /**
@@ -362,6 +379,7 @@ export abstract class PlaybackManager {
             DiscMenuController.onTitleLoad(options.startPositionTicks ?? 0);
         }
 
+        this.isLoadPending = true;
         this.playerManager.load(loadRequestData);
 
         this.playbackState.PlaybackMediaSource = mediaSource;

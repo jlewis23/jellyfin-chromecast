@@ -28,7 +28,9 @@ export class FakePlayer {
             // The app goes on before the player begins.
             await wait(1);
 
-            if (this.media) {
+            const isReplacing = !!this.media;
+
+            if (isReplacing) {
                 this.finish(this.isLoading ? 'ERROR' : 'INTERRUPTED');
             }
 
@@ -36,6 +38,11 @@ export class FakePlayer {
             this.isLoading = true;
             this.state = 'BUFFERING';
             this.emit('PLAYER_LOADING');
+
+            if (isReplacing) {
+                // The browser only lets go of the video before now.
+                this.emit('ABORT');
+            }
         }
     );
     readonly pause = vi.fn((): void => {

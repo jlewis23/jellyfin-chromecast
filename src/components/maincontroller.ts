@@ -213,11 +213,22 @@ window.playerManager.addEventListener(
             return;
         }
 
+        // The same, but this media was still loading. The player says that it
+        // failed then.
+        if (
+            PlaybackManager.isWaitingForPlayer() &&
+            !DiscMenuController.isOpen()
+        ) {
+            return;
+        }
+
         if (DiscMenuController.isOpen()) {
             DiscMenuController.onTitleFinished(mediaFinishedEvent.endedReason);
 
             return;
         }
+
+        const { playSessionId } = playbackState;
 
         await reportPlaybackStopped(playbackState, {
             ...getReportingParams(playbackState),
@@ -226,13 +237,23 @@ window.playerManager.addEventListener(
                     getCurrentPositionTicks(playbackState)) * TicksPerSecond
         });
 
-        defaultOnStop();
+        // The server ends its work on the video before it answers. The next one
+        // may play by then.
+        if (playbackState.playSessionId === playSessionId) {
+            defaultOnStop();
+        }
     }
 );
 
 window.playerManager.addEventListener(
     cast.framework.events.EventType.ABORT,
-    defaultOnStop
+    (): void => {
+        // The player also says this about the video before, once it loads the
+        // next one, or the same with other tracks.
+        if (PlaybackManager.isIdle()) {
+            defaultOnStop();
+        }
+    }
 );
 
 window.playerManager.addEventListener(
@@ -273,13 +294,19 @@ window.playerManager.addEventListener(
             cast.framework.events.DetailedErrorCode.LOAD_FAILED
         ) {
             DiscMenuController.onLoadFailed();
+            // The player may not have come as far as to begin with it.
+            PlaybackManager.onPlayerLoading();
+            defaultOnStop();
         }
     }
 );
 
 window.playerManager.addEventListener(
     cast.framework.events.EventType.PLAYER_LOADING,
-    (): void => DiscMenuController.onPlayerLoading()
+    (): void => {
+        PlaybackManager.onPlayerLoading();
+        DiscMenuController.onPlayerLoading();
+    }
 );
 
 // Notify of playback start as soon as the media is playing. Only then is the tick position good.
