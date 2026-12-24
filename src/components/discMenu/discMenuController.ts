@@ -11,7 +11,7 @@ import type { DiscMenuChange, DiscMenuRequest } from '../../types/global';
 import { hasVideoSupport } from '../codecSupportHelper';
 import { DocumentManager } from '../documentManager';
 import { IdleTimeout } from '../idleTimeout';
-import { reportPlaybackStopped } from '../jellyfinActions';
+import { reportPlaybackStopped, stopActiveEncodings } from '../jellyfinActions';
 import { JellyfinApi } from '../jellyfinApi';
 import { PlaybackManager } from '../playbackManager';
 import { BlurayMenu } from './blurayMenu';
@@ -73,6 +73,8 @@ export abstract class DiscMenuController {
     private static title: OpenTitle | null = null;
     // Goes up whenever a menu opens or closes, and a title ends.
     private static changes = 0;
+    // The play session of a title that was left before it had loaded.
+    private static leftSessionId: string | null = null;
 
     /**
      * Check whether the menu of a disc is open, or a title that it started
@@ -301,6 +303,11 @@ export abstract class DiscMenuController {
                 reason === 'END_OF_STREAM',
                 reason === 'ERROR' ? 'Failed' : undefined
             );
+        } else if (this.leftSessionId) {
+            // The player has asked for more of it until now, so the server has
+            // gone on with it.
+            this.stopEncoding(this.leftSessionId);
+            this.leftSessionId = null;
         }
     }
 
@@ -493,6 +500,11 @@ export abstract class DiscMenuController {
 
         if (PlaybackManager.playbackState.isDiscTitle) {
             this.reportStop(positionTicks);
+
+            if (!hasStarted) {
+                this.leftSessionId =
+                    PlaybackManager.playbackState.playSessionId;
+            }
         }
 
         PlaybackManager.forgetCurrentItem();
@@ -530,6 +542,15 @@ export abstract class DiscMenuController {
         DocumentManager.showDiscMenu();
         PlaybackManager.resetPlaybackScope();
         IdleTimeout.restart();
+    }
+
+    private static async stopEncoding(playSessionId: string): Promise<void> {
+        try {
+            await stopActiveEncodings(playSessionId);
+        } catch (err) {
+            // The server stops it by itself after a while.
+            console.debug('Failed to stop the encoding of a title', err);
+        }
     }
 
     /**

@@ -65,7 +65,8 @@ export const server = {
     postFullCapabilities: vi.fn(),
     reportPlaybackProgress: vi.fn(),
     reportPlaybackStart: vi.fn(),
-    reportPlaybackStopped: vi.fn()
+    reportPlaybackStopped: vi.fn(),
+    stopEncodingProcess: vi.fn()
 };
 
 const getServer = (): typeof server => server;
@@ -76,6 +77,7 @@ export const getMediaInfoApi =
 
 /** Takes the place of the functions of the SDK. */
 export const serverApi = {
+    getHlsSegmentApi: getServer,
     getInstantMixApi: getServer,
     getItemsApi: getServer,
     getMediaInfoApi,

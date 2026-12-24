@@ -207,6 +207,29 @@ describe('DiscMenuController', () => {
             );
         });
 
+        test('should end the work on one that was left too early', async () => {
+            server.getPostedPlaybackInfo.mockResolvedValueOnce({
+                data: {
+                    MediaSources: [
+                        createMediaSource({ MediaSourceId: 'bonus' })
+                    ],
+                    PlaySessionId: 'left'
+                }
+            });
+            await receiver.startTitle(await receiver.openMenu());
+            receiver.send('Stop');
+            await settle();
+            // The player goes on loading, and asks for more of the video.
+            expect(server.stopEncodingProcess).not.toHaveBeenCalled();
+
+            await player.start();
+            await settle();
+            expect(server.stopEncodingProcess).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ playSessionId: 'left' })
+            );
+            expect(receiver.getScreen()).toBe('disc-menu');
+        });
+
         test('should play in the normal player', async () => {
             await receiver.startTitle(await receiver.openMenu());
 
