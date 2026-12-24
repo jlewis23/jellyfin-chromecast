@@ -28,6 +28,8 @@ import { JellyfinApi } from './jellyfinApi';
 import { PlaybackManager, type PlaybackState } from './playbackManager';
 import { CommandHandler } from './commandHandler';
 import { getMaxBitrateSupport } from './codecSupportHelper';
+import { DiscMenuController } from './discMenu/discMenuController';
+import { IdleTimeout } from './idleTimeout';
 import type { BusMessageType, PlayRequest, StreamInfo } from '~/types/global';
 
 window.castReceiverContext = cast.framework.CastReceiverContext.getInstance();
@@ -50,6 +52,8 @@ export function onMediaElementTimeUpdate(): void {
     if (PlaybackManager.playbackState.isChangingStream) {
         return;
     }
+
+    DiscMenuController.onTimeUpdate();
 
     const now = new Date();
 
@@ -156,7 +160,15 @@ enableTimeUpdateListener();
 
 window.addEventListener('beforeunload', () => {
     disableTimeUpdateListener();
+    // Otherwise the server would keep the disc for hours, for the end of a
+    // title that nobody can tell it about anymore.
+    DiscMenuController.close();
 });
+
+window.castReceiverContext.addEventListener(
+    cast.framework.system.EventType.SHUTDOWN,
+    () => DiscMenuController.close()
+);
 
 window.playerManager.addEventListener(
     cast.framework.events.EventType.PLAY,
@@ -209,20 +221,52 @@ window.playerManager.addEventListener(
             return;
         }
 
-        await reportPlaybackStopped(playbackState, {
-            ...getReportingParams(playbackState),
-            PositionTicks:
-                (mediaFinishedEvent.currentMediaTime ??
-                    getCurrentPositionTicks(playbackState)) * TicksPerSecond
-        });
+        // The same, but this media was still loading. The player says that it
+        // failed then.
+        if (
+            PlaybackManager.isWaitingForPlayer() &&
+            !DiscMenuController.isOpen()
+        ) {
+            return;
+        }
 
-        defaultOnStop();
+        if (DiscMenuController.isOpen()) {
+            DiscMenuController.onTitleFinished(mediaFinishedEvent.endedReason);
+
+            return;
+        }
+
+        const { playSessionId } = playbackState;
+
+        try {
+            await reportPlaybackStopped(playbackState, {
+                ...getReportingParams(playbackState),
+                PositionTicks: Math.round(
+                    (mediaFinishedEvent.currentMediaTime ??
+                        getCurrentPositionTicks(playbackState)) * TicksPerSecond
+                )
+            });
+        } catch (err) {
+            console.error('Failed to report the end of a video', err);
+        }
+
+        // The server ends its work on the video before it answers. The next one
+        // may play by then.
+        if (playbackState.playSessionId === playSessionId) {
+            defaultOnStop();
+        }
     }
 );
 
 window.playerManager.addEventListener(
     cast.framework.events.EventType.ABORT,
-    defaultOnStop
+    (): void => {
+        // The player also says this about the video before, once it loads the
+        // next one, or the same with other tracks.
+        if (PlaybackManager.isIdle()) {
+            defaultOnStop();
+        }
+    }
 );
 
 window.playerManager.addEventListener(
@@ -235,6 +279,17 @@ window.playerManager.addEventListener(
             return;
         }
 
+        if (DiscMenuController.isOpen()) {
+            DiscMenuController.onTitleFinished('END_OF_STREAM');
+
+            return;
+        }
+
+        // Its menu is closed by now, but the repeat mode still isn't for it.
+        if (playbackState.isDiscTitle) {
+            PlaybackManager.forgetCurrentItem();
+        }
+
         PlaybackManager.resetPlaybackScope();
 
         if (!PlaybackManager.playNextItem()) {
@@ -244,10 +299,34 @@ window.playerManager.addEventListener(
     }
 );
 
+window.playerManager.addEventListener(
+    cast.framework.events.EventType.ERROR,
+    (event): void => {
+        if (
+            event.detailedErrorCode ===
+            cast.framework.events.DetailedErrorCode.LOAD_FAILED
+        ) {
+            DiscMenuController.onLoadFailed();
+            // The player may not have come as far as to begin with it.
+            PlaybackManager.onPlayerLoading();
+            defaultOnStop();
+        }
+    }
+);
+
+window.playerManager.addEventListener(
+    cast.framework.events.EventType.PLAYER_LOADING,
+    (): void => {
+        PlaybackManager.onPlayerLoading();
+        DiscMenuController.onPlayerLoading();
+    }
+);
+
 // Notify of playback start as soon as the media is playing. Only then is the tick position good.
 window.playerManager.addEventListener(
     cast.framework.events.EventType.PLAYING,
     (): void => {
+        DiscMenuController.onPlaying();
         reportPlaybackStart(
             PlaybackManager.playbackState,
             getReportingParams(PlaybackManager.playbackState)
@@ -519,15 +598,31 @@ export async function changeStream(
 
     state.isChangingStream = true;
 
-    // @ts-expect-error is possible here
-    return await PlaybackManager.playItemInternal(state.item, {
-        audioStreamIndex: params.AudioStreamIndex ?? state.audioStreamIndex,
-        liveStreamId: state.liveStreamId,
-        mediaSourceId: state.mediaSourceId,
-        startPositionTicks: ticks,
-        subtitleStreamIndex:
-            params.SubtitleStreamIndex ?? state.subtitleStreamIndex
-    });
+    const isDiscTitle = state.isDiscTitle;
+    const hasDiscMenuChanged = DiscMenuController.watch();
+    let hasLoaded = false;
+
+    try {
+        // @ts-expect-error is possible here
+        hasLoaded = await PlaybackManager.playItemInternal(state.item, {
+            audioStreamIndex: params.AudioStreamIndex ?? state.audioStreamIndex,
+            isDiscTitle,
+            liveStreamId: state.liveStreamId,
+            mediaSourceId: state.mediaSourceId,
+            // The player's time has more digits than the server takes.
+            startPositionTicks: Math.round(ticks),
+            subtitleStreamIndex:
+                params.SubtitleStreamIndex ?? state.subtitleStreamIndex
+        });
+    } finally {
+        if (!hasLoaded && !hasDiscMenuChanged()) {
+            state.isChangingStream = false;
+
+            if (isDiscTitle) {
+                DiscMenuController.onStreamChangeFailed();
+            }
+        }
+    }
 }
 
 // Create a message handler for the custome namespace channel
@@ -568,6 +663,7 @@ export async function translateItems(
     method: string
 ): Promise<void> {
     const playNow = method != 'PlayNext' && method != 'PlayLast';
+    const hasDiscMenuChanged = DiscMenuController.watch();
 
     const result = await translateRequestedItems(options.items, playNow);
 
@@ -579,7 +675,7 @@ export async function translateItems(
         for (let i = 0, length = options.items.length; i < length; i++) {
             PlaybackManager.enqueue(options.items[i]);
         }
-    } else {
+    } else if (!hasDiscMenuChanged()) {
         PlaybackManager.playFromOptions(data.options);
     }
 }
@@ -597,7 +693,12 @@ export async function instantMix(
     options: PlayRequest,
     item: BaseItemDto
 ): Promise<void> {
+    const hasDiscMenuChanged = DiscMenuController.watch();
     const result = await getInstantMixItems(item);
+
+    if (hasDiscMenuChanged()) {
+        return;
+    }
 
     options.items = result.Items ?? [];
     PlaybackManager.playFromOptions(data.options);
@@ -616,7 +717,12 @@ export async function shuffle(
     options: PlayRequest,
     item: BaseItemDto
 ): Promise<void> {
+    const hasDiscMenuChanged = DiscMenuController.watch();
     const result = await getShuffleItems(item);
+
+    if (hasDiscMenuChanged()) {
+        return;
+    }
 
     options.items = result.Items ?? [];
     PlaybackManager.playFromOptions(data.options);
@@ -628,21 +734,27 @@ export async function shuffle(
  * Only item.Id needs to be set.
  * @param item - Item to look up
  * @param options - Extra information about how it should be played back.
- * @returns Promise waiting for the item to be loaded for playback
+ * @returns Promise waiting for the item to be loaded for playback. It tells
+ * whether that worked.
  */
 export async function onStopPlayerBeforePlaybackDone(
     item: BaseItemDto,
     options: PlayRequest
-): Promise<void> {
+): Promise<boolean> {
     if (item.Id) {
+        const hasDiscMenuChanged = DiscMenuController.watch();
         const response = await getUserLibraryApi(
             JellyfinApi.jellyfinApi
         ).getItem({
             itemId: item.Id
         });
 
-        PlaybackManager.playItemInternal(response.data, options);
+        if (!hasDiscMenuChanged()) {
+            return PlaybackManager.playItemInternal(response.data, options);
+        }
     }
+
+    return false;
 }
 
 let lastBitrateDetect = 0;
@@ -917,6 +1029,13 @@ if (!import.meta.env.PROD) {
     );
 } else {
     window.castReceiverContext.setLoggerLevel(cast.framework.LoggerLevel.NONE);
+    // IdleTimeout does this instead, because the framework would also time out
+    // in the menu of a disc.
+    options.disableIdleTimeout = true;
+    window.castReceiverContext.addEventListener(
+        cast.framework.system.EventType.READY,
+        () => IdleTimeout.start()
+    );
 }
 
 options.useShakaForHls = true;

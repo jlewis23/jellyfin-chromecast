@@ -79,6 +79,16 @@ export abstract class JellyfinApi {
         }
     }
 
+    /**
+     * Go back to the connection of an earlier message
+     * @param api - the connection
+     */
+    public static setApi(api: Api): void {
+        this.accessToken = api.accessToken;
+        this.serverAddress = api.basePath;
+        this.jellyfinApi = api;
+    }
+
     // Create a basic url.
     // Cannot start with /.
     public static createUrl(path: string): string {

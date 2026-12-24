@@ -1,8 +1,9 @@
-import { describe, beforeEach, test, expect, vi } from 'vitest';
+import { afterEach, describe, beforeEach, test, expect, vi } from 'vitest';
 import type {
     BaseItemDto,
     MediaSourceInfo
 } from '@jellyfin/sdk/lib/generated-client';
+import type { PlaybackState } from '../components/playbackManager';
 
 class MockTrack {
     constructor(
@@ -135,5 +136,93 @@ describe('subtitle tracks', () => {
         expect(
             createStreamInfo(item, mediaSource(), null).tracks
         ).toStrictEqual([]);
+    });
+});
+
+describe('what senders get to know about the video', () => {
+    let helpers: typeof import('../helpers');
+
+    beforeEach(async () => {
+        helpers = await importHelpers();
+    });
+
+    const disc: BaseItemDto = {
+        Chapters: [{ Name: 'Chapter of the movie' }],
+        Id: 'itemId',
+        MediaSources: [
+            { Id: 'itemId', MediaStreams: [{ Title: 'Track of the movie' }] }
+        ]
+    };
+
+    const getNowPlayingItem = (
+        mediaSourceId: string,
+        isDiscTitle: boolean
+    ): unknown =>
+        helpers.getSenderReportingData(
+            {
+                isDiscTitle,
+                item: disc,
+                mediaSource: {
+                    Id: mediaSourceId,
+                    MediaStreams: [{ Title: 'Track of the bonus' }]
+                },
+                runtimeTicks: 5
+            } as PlaybackState,
+            { ItemId: 'itemId', MediaSourceId: mediaSourceId }
+        ).NowPlayingItem;
+
+    test('is about the title of a disc that plays', () => {
+        expect(getNowPlayingItem('bonusId', true)).toMatchObject({
+            Chapters: [],
+            Id: 'itemId',
+            MediaStreams: [{ Title: 'Track of the bonus' }],
+            RunTimeTicks: 5
+        });
+    });
+
+    test.each([true, false])(
+        'is what the item says about its main video (%s)',
+        (isDiscTitle) => {
+            expect(getNowPlayingItem('itemId', isDiscTitle)).toMatchObject({
+                Chapters: [{ Name: 'Chapter of the movie' }],
+                MediaStreams: [{ Title: 'Track of the movie' }]
+            });
+        }
+    );
+
+    test('has no tracks for other videos that the item does not know', () => {
+        expect(getNowPlayingItem('otherId', false)).toMatchObject({
+            Chapters: [{ Name: 'Chapter of the movie' }],
+            MediaStreams: []
+        });
+    });
+});
+
+describe('messages', () => {
+    const sendCustomMessage = vi.fn();
+
+    beforeEach(() => {
+        sendCustomMessage.mockReset();
+        vi.stubGlobal('window', {
+            castReceiverContext: { sendCustomMessage },
+            senderId: 'lastSender'
+        });
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    test('go to the sender of the last command, or to all', async () => {
+        const helpers = await importHelpers();
+        const message = { type: 'error' } as const;
+
+        helpers.broadcastToMessageBus(message);
+        helpers.broadcastToAllSenders(message);
+
+        expect(sendCustomMessage.mock.calls).toEqual([
+            ['urn:x-cast:com.connectsdk', 'lastSender', message],
+            ['urn:x-cast:com.connectsdk', undefined, message]
+        ]);
     });
 });

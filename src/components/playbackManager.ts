@@ -13,6 +13,8 @@ import {
 } from '../helpers';
 import { DocumentManager } from './documentManager';
 import { getDeviceProfile } from './deviceprofileBuilder';
+import { DiscMenuController } from './discMenu/discMenuController';
+import { wait } from './discMenu/wait';
 import {
     getPlaybackInfo,
     getLiveStream,
@@ -45,6 +47,9 @@ export interface PlaybackState {
     isChangingStream: boolean;
     playNextItemBool: boolean;
 
+    // Whether this is a title that the menu of a disc started
+    isDiscTitle: boolean;
+
     item: BaseItemDto | null;
     liveStreamId: string | null;
     playSessionId: string;
@@ -57,11 +62,13 @@ export abstract class PlaybackManager {
     private static playerManager: framework.PlayerManager;
     private static activePlaylist: BaseItemDto[];
     private static activePlaylistIndex: number;
+    private static isLoadPending = false;
 
     static playbackState: PlaybackState = {
         audioStreamIndex: null,
         canSeek: false,
         isChangingStream: false,
+        isDiscTitle: false,
         item: null,
         itemId: '',
         liveStreamId: '',
@@ -112,7 +119,35 @@ export abstract class PlaybackManager {
         );
     }
 
-    static async playFromOptions(options: PlayRequest): Promise<void> {
+    /**
+     * Check whether the player has yet to get to what it was given last. Until
+     * then, it can still tell about the end of the video before.
+     * @returns `true` if so
+     */
+    static isWaitingForPlayer(): boolean {
+        return this.isLoadPending;
+    }
+
+    /**
+     * Take note that the player has got to what it was given last
+     */
+    static onPlayerLoading(): void {
+        this.isLoadPending = false;
+    }
+
+    /**
+     * Wait until the player has stopped, which takes it a moment. If it still
+     * loads a video, it only stops after that.
+     * @returns promise that resolves then, or after 15 seconds at the latest
+     */
+    static async waitUntilIdle(): Promise<void> {
+        for (let i = 0; i < 150 && !this.isIdle(); i++) {
+            await wait(100);
+        }
+    }
+
+    // Tells whether something was given to the player to play.
+    static async playFromOptions(options: PlayRequest): Promise<boolean> {
         const firstItem = options.items[0];
 
         if (options.startPositionTicks || firstItem.MediaType !== 'Video') {
@@ -124,11 +159,17 @@ export abstract class PlaybackManager {
 
     private static playFromOptionsInternal(
         options: PlayRequest
-    ): Promise<void> {
+    ): Promise<boolean> {
+        // The menu of a disc has already stopped what was there before.
         const stopPlayer =
-            this.activePlaylist && this.activePlaylist.length > 0;
+            !options.isDiscTitle &&
+            this.activePlaylist &&
+            this.activePlaylist.length > 0;
 
-        this.activePlaylist = options.items;
+        // What was queued since the menu opened comes after the disc.
+        this.activePlaylist = options.isDiscTitle
+            ? [...options.items, ...this.activePlaylist]
+            : options.items;
         this.activePlaylistIndex = options.startIndex ?? 0;
 
         console.log('Loaded new playlist:', this.activePlaylist);
@@ -146,6 +187,16 @@ export abstract class PlaybackManager {
     static resetPlaylist(): void {
         this.activePlaylistIndex = -1;
         this.activePlaylist = [];
+    }
+
+    /**
+     * Forget the current item and those before it, but not what comes next
+     */
+    static forgetCurrentItem(): void {
+        this.activePlaylist = this.activePlaylist.slice(
+            this.activePlaylistIndex + 1
+        );
+        this.activePlaylistIndex = -1;
     }
 
     // If there are items in the queue after the current one
@@ -186,7 +237,7 @@ export abstract class PlaybackManager {
     private static async playItem(
         options: PlayRequest,
         stopPlayer = false
-    ): Promise<void> {
+    ): Promise<boolean> {
         if (stopPlayer) {
             this.stop();
         }
@@ -199,10 +250,13 @@ export abstract class PlaybackManager {
     }
 
     // Would set private, but some refactorings need to happen first.
+    // Tells whether something was given to the player to play.
     static async playItemInternal(
         item: BaseItemDto,
         options: PlayRequest
-    ): Promise<void> {
+    ): Promise<boolean> {
+        const hasDiscMenuChanged = DiscMenuController.watch();
+
         DocumentManager.setAppStatus(AppStatus.Loading);
 
         const maxBitrate = await getMaxBitrate();
@@ -221,11 +275,19 @@ export abstract class PlaybackManager {
                 options.liveStreamId
             );
         } catch {
-            broadcastConnectionErrorMessage();
+            if (!hasDiscMenuChanged()) {
+                broadcastConnectionErrorMessage();
+            }
+        }
+
+        if (hasDiscMenuChanged()) {
+            return false;
         }
 
         if (playbackInfo.ErrorCode) {
-            return showPlaybackInfoErrorMessage(playbackInfo.ErrorCode);
+            showPlaybackInfoErrorMessage(playbackInfo.ErrorCode);
+
+            return false;
         }
 
         const mediaSource = getOptimalMediaSource(
@@ -233,7 +295,9 @@ export abstract class PlaybackManager {
         );
 
         if (!mediaSource) {
-            return showPlaybackInfoErrorMessage('NoCompatibleStream');
+            showPlaybackInfoErrorMessage('NoCompatibleStream');
+
+            return false;
         }
 
         let itemToPlay = mediaSource;
@@ -256,14 +320,18 @@ export abstract class PlaybackManager {
             }
         }
 
-        if (playbackInfo.PlaySessionId) {
-            this.playMediaSource(
-                playbackInfo.PlaySessionId,
-                item,
-                itemToPlay,
-                options
-            );
+        if (!playbackInfo.PlaySessionId || hasDiscMenuChanged()) {
+            return false;
         }
+
+        this.playMediaSource(
+            playbackInfo.PlaySessionId,
+            item,
+            itemToPlay,
+            options
+        );
+
+        return true;
     }
 
     private static playMediaSource(
@@ -306,6 +374,13 @@ export abstract class PlaybackManager {
         }
 
         this.playbackState.isChangingStream = isChangingStream;
+        this.playbackState.isDiscTitle = options.isDiscTitle ?? false;
+
+        if (options.isDiscTitle) {
+            DiscMenuController.onTitleLoad(options.startPositionTicks ?? 0);
+        }
+
+        this.isLoadPending = true;
         this.playerManager.load(loadRequestData);
 
         this.playbackState.PlaybackMediaSource = mediaSource;
@@ -337,6 +412,11 @@ export abstract class PlaybackManager {
      * TODO avoid doing this between tracks in a playlist
      */
     static onStop(): void {
+        // The menu of a disc goes on by itself.
+        if (DiscMenuController.isOpen()) {
+            return;
+        }
+
         if (this.getNextPlaybackItemInfo()) {
             this.playbackState.playNextItemBool = true;
         } else {
@@ -355,7 +435,9 @@ export abstract class PlaybackManager {
      * @returns item and index, or null to end playback
      */
     static getNextPlaybackItemInfo(): ItemIndex | null {
-        if (this.activePlaylist.length < 1) {
+        // What comes after a title is up to the disc, whatever the repeat mode
+        // is. The queue goes on when the disc is done.
+        if (this.activePlaylist.length < 1 || DiscMenuController.isOpen()) {
             return null;
         }
 
@@ -414,6 +496,8 @@ export abstract class PlaybackManager {
         this.playbackState.canSeek = false;
         this.playbackState.isChangingStream = false;
         this.playbackState.playNextItemBool = true;
+
+        this.playbackState.isDiscTitle = false;
 
         this.playbackState.item = null;
         this.playbackState.liveStreamId = '';

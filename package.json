@@ -8,7 +8,8 @@
         "url": "https://github.com/jellyfin/jellyfin-chromecast/issues"
     },
     "dependencies": {
-        "@jellyfin/sdk": "0.13.0"
+        "@jellyfin/sdk": "0.13.0",
+        "hls.js": "1.7.4"
     },
     "devDependencies": {
         "@types/chromecast-caf-receiver": "6.0.26",
