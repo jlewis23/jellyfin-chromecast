@@ -8,7 +8,7 @@ import {
     type BlurayMenuVideo
 } from './blurayMenuMessages';
 import type { DiscMenu, DiscMenuHost, DiscMenuKey } from './discMenu';
-import { getErrorStatus, sendRequest } from './discMenuApi';
+import { getErrorStatus, sendLastRequest, sendRequest } from './discMenuApi';
 import { wait } from './wait';
 
 /** How long to wait for an answer, in milliseconds. */
@@ -169,13 +169,14 @@ export class BlurayMenu implements DiscMenu {
         }
 
         try {
-            await sendRequest(
+            await sendLastRequest(
                 this.api,
                 'DELETE',
                 `BlurayMenus/${this.sessionId}`
             );
         } catch (err) {
-            // The server ends menus that nobody watches by itself.
+            // The server ends menus that nobody watches by itself, but only
+            // after hours during a title.
             console.debug('Failed to end the session of the menu', err);
         }
     }

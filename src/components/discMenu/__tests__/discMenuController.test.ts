@@ -167,6 +167,15 @@ describe('DiscMenuController', () => {
             expect(server.getItems).toHaveBeenCalledTimes(2);
         });
 
+        test('should close with the app', async () => {
+            const menu = await receiver.openMenu();
+
+            await receiver.startTitle(menu);
+            await player.start(30);
+            receiver.shutDown();
+            expect(menu.close).toHaveBeenCalledTimes(1);
+        });
+
         test('should not open if it was closed meanwhile', async () => {
             const answer = defer<unknown>();
 

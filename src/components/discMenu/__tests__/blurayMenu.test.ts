@@ -248,7 +248,22 @@ describe('BlurayMenu', () => {
             width: 0
         });
         vi.stubGlobal('document', { createElement: () => canvas });
-        vi.stubGlobal('fetch', server.fetch);
+        vi.stubGlobal(
+            'fetch',
+            async (
+                url: string,
+                options: { method?: string; signal: AbortSignal }
+            ) => {
+                if (!options.method) {
+                    return server.fetch(url, options);
+                }
+
+                // The browser completes this request in any case.
+                await request({ ...options, url });
+
+                return { ok: true };
+            }
+        );
         vi.stubGlobal('createImageBitmap', decode);
     });
 
@@ -295,6 +310,16 @@ describe('BlurayMenu', () => {
         server.showPicture();
         await vi.advanceTimersByTimeAsync(0);
         expect(screen.classes).not.toContain('loading');
+    });
+
+    test('should end the session even if the app closes', async () => {
+        const { disc } = await open([menu]);
+
+        disc.close();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(request).toHaveBeenLastCalledWith(
+            expect.objectContaining({ keepalive: true, method: 'DELETE' })
+        );
     });
 
     test('should work without a background that fails', async () => {

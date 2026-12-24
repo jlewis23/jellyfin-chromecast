@@ -120,6 +120,12 @@ describe('DvdMenu', () => {
 
     beforeEach(() => {
         vi.useFakeTimers();
+        // For the last request, which the browser completes in any case.
+        vi.stubGlobal('fetch', async (url: string, options: object) => {
+            await request({ ...options, url });
+
+            return { ok: true };
+        });
         images = [];
         request.mockReset();
         onMenu.mockReset();

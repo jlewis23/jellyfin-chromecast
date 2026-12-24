@@ -160,7 +160,15 @@ enableTimeUpdateListener();
 
 window.addEventListener('beforeunload', () => {
     disableTimeUpdateListener();
+    // Otherwise the server would keep the disc for hours, for the end of a
+    // title that nobody can tell it about anymore.
+    DiscMenuController.close();
 });
+
+window.castReceiverContext.addEventListener(
+    cast.framework.system.EventType.SHUTDOWN,
+    () => DiscMenuController.close()
+);
 
 window.playerManager.addEventListener(
     cast.framework.events.EventType.PLAY,

@@ -28,6 +28,29 @@ export async function sendRequest<T>(
 }
 
 /**
+ * Send a request that may be the last one. The browser still completes it if
+ * the app closes meanwhile.
+ * @param api - connection to the server
+ * @param method - method of the request
+ * @param path - its path
+ */
+export async function sendLastRequest(
+    api: Api,
+    method: 'DELETE',
+    path: string
+): Promise<void> {
+    const response = await fetch(api.getUri(path), {
+        headers: { Authorization: api.authorizationHeader },
+        keepalive: true,
+        method
+    });
+
+    if (!response.ok) {
+        throw new Error(`The server answered ${response.status}`);
+    }
+}
+
+/**
  * Get the HTTP status that a request failed with
  * @param err - what the request threw
  * @returns the status, or undefined if the server didn't answer

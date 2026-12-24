@@ -2,7 +2,7 @@ import type { Api } from '@jellyfin/sdk';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client';
 import { DocumentManager } from '../documentManager';
 import type { DiscMenu, DiscMenuHost, DiscMenuKey } from './discMenu';
-import { getErrorStatus, sendRequest } from './discMenuApi';
+import { getErrorStatus, sendLastRequest, sendRequest } from './discMenuApi';
 import { type DvdMenuState, getNextButton } from './dvdMenuState';
 import { wait } from './wait';
 
@@ -156,7 +156,11 @@ export class DvdMenu implements DiscMenu {
         }
 
         try {
-            await sendRequest(this.api, 'DELETE', `DvdMenus/${this.sessionId}`);
+            await sendLastRequest(
+                this.api,
+                'DELETE',
+                `DvdMenus/${this.sessionId}`
+            );
         } catch (err) {
             // The server forgets old sessions by itself.
             console.debug('Failed to end the session of the DVD menu', err);

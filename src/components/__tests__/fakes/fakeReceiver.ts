@@ -110,6 +110,11 @@ export class FakeReceiver {
         );
     }
 
+    /** End the app, as the viewer or another app does. */
+    shutDown(): void {
+        this.emit('SHUTDOWN', {});
+    }
+
     send(command: string, options: Record<string, unknown> = {}): void {
         this.onMessage?.({
             data: {
@@ -248,6 +253,7 @@ export class FakeReceiver {
                 DeviceCapabilities: { DISPLAY_SUPPORTED: 'display_supported' },
                 EventType: {
                     READY: 'READY',
+                    SHUTDOWN: 'SHUTDOWN',
                     SYSTEM_VOLUME_CHANGED: 'SYSTEM_VOLUME_CHANGED'
                 }
             },
