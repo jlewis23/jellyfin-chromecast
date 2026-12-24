@@ -19,6 +19,7 @@ import type {
     DiscMenu,
     DiscMenuHost,
     DiscMenuKey,
+    DiscMenuVideo,
     DiscTitle,
     DiscTitleResult
 } from './discMenu';
@@ -92,6 +93,14 @@ export abstract class DiscMenuController {
      */
     static isWaitingForTitle(): boolean {
         return this.isOpen() && !PlaybackManager.playbackState.isDiscTitle;
+    }
+
+    /**
+     * Get the video that is part of the menu on the screen
+     * @returns the video, or null if there is none that comes to an end
+     */
+    static getVideo(): DiscMenuVideo | null {
+        return this.title ? null : (this.disc?.menu?.getVideo?.() ?? null);
     }
 
     /**

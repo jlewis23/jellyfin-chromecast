@@ -312,6 +312,28 @@ describe('BlurayMenu', () => {
         expect(screen.classes).not.toContain('loading');
     });
 
+    test('should tell how long a video of the menu still plays', async () => {
+        const minute = 60 * 10000000;
+        const { disc } = await open([
+            {
+                ...menu,
+                RunTimeTicks: 45 * minute,
+                StartPositionTicks: 5 * minute
+            } as FakeVideo
+        ]);
+
+        await vi.advanceTimersByTimeAsync(20 * 60000);
+        expect(disc.getVideo()).toEqual({
+            id: menu.MediaSourceId,
+            remainingTime: 20 * 60000
+        });
+
+        // Loops have no end.
+        server.showVideo({ ...menu, LoopPositionTicks: 0 } as FakeVideo);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(disc.getVideo()).toBeNull();
+    });
+
     test('should end the session even if the app closes', async () => {
         const { disc } = await open([menu]);
 

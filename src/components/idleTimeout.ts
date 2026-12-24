@@ -24,6 +24,8 @@ export abstract class IdleTimeout {
     // What the player did last. It doesn't count again if it repeats that.
     private static lastEvent: framework.events.EventType | undefined;
     private static timer: ReturnType<typeof setTimeout> | undefined;
+    // The videos that a menu was kept open for since the viewer did something.
+    private static readonly watchedVideos = new Set<string>();
 
     /**
      * Start the timer. Without that, the app stays until a sender stops it.
@@ -72,6 +74,7 @@ export abstract class IdleTimeout {
     static restart(): void {
         if (this.isRunning) {
             this.lastEvent = undefined;
+            this.watchedVideos.clear();
             this.setTimer(
                 DiscMenuController.isWaitingForTitle()
                     ? PAUSE_LIMIT
@@ -103,7 +106,19 @@ export abstract class IdleTimeout {
     }
 
     private static onTimeout(): void {
-        if (DiscMenuController.isOpen()) {
+        const video = DiscMenuController.getVideo();
+
+        // The viewer may watch something that is part of the menu, such as an
+        // episode, and needs time to choose the next after it. But menus can
+        // also play the same over and over.
+        if (
+            video &&
+            video.remainingTime > 0 &&
+            !this.watchedVideos.has(video.id)
+        ) {
+            this.watchedVideos.add(video.id);
+            this.setTimer(video.remainingTime + PAUSE_LIMIT);
+        } else if (DiscMenuController.isOpen()) {
             DiscMenuController.close();
             this.setTimer(CLOSE_LIMIT);
         } else {

@@ -1,6 +1,10 @@
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client';
 import { vi } from 'vitest';
-import type { DiscMenu, DiscMenuHost } from '../../discMenu/discMenu';
+import type {
+    DiscMenu,
+    DiscMenuHost,
+    DiscMenuVideo
+} from '../../discMenu/discMenu';
 import { defer } from './defer';
 
 /** The menus that were opened, in order. */
@@ -15,6 +19,7 @@ export class FakeMenu implements DiscMenu {
     readonly close = vi.fn(() => this.onEnd.resolve(undefined));
     readonly press = vi.fn();
     readonly run = vi.fn(() => this.onEnd.promise);
+    getVideo?: () => DiscMenuVideo | null;
 
     constructor(
         _api: unknown,

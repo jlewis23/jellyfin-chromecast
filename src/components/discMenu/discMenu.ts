@@ -33,10 +33,20 @@ export interface DiscMenuHost {
     reportFailure: () => void;
 }
 
+/** A video that is part of a menu, and comes to an end by itself. */
+export interface DiscMenuVideo {
+    /** Tells it apart from the menu's other videos. */
+    id: string;
+    /** How long it still plays, in milliseconds. */
+    remainingTime: number;
+}
+
 /** The menu of a disc, which the server runs. */
 export interface DiscMenu {
     /** Shows the menu and plays its titles, until it ends or gets closed. */
     run: () => Promise<void>;
     press: (key: DiscMenuKey) => void;
+    /** Gets what plays in the menu. That can be as long as a movie. */
+    getVideo?: () => DiscMenuVideo | null;
     close: () => void;
 }

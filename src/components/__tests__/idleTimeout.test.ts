@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { DiscMenuVideo } from '../discMenu/discMenu';
 import { FakeBlurayMenu, FakeDvdMenu, type FakeMenu } from './fakes/fakeMenus';
 import type { FakePlayer } from './fakes/fakePlayer';
 import {
@@ -196,6 +197,48 @@ describe('IdleTimeout', () => {
             await pass(limit - 1);
             receiver.send('Select');
             await expectCloseAfter(limit);
+        });
+
+        describe('that play something long', () => {
+            // An episode that has begun with the menu
+            const play = (id: string, length: number): void => {
+                const end = Date.now() + length;
+
+                menu.getVideo = (): DiscMenuVideo => ({
+                    id,
+                    remainingTime: end - Date.now()
+                });
+            };
+
+            test('should stay open until some time after its end', async () => {
+                play('first', 45 * minute);
+                await expectCloseAfter(45 * minute + limit);
+            });
+
+            test('should stay open for what comes next', async () => {
+                play('first', 45 * minute);
+                await pass(45 * minute);
+                play('second', 60 * minute);
+                await expectCloseAfter(60 * minute + limit);
+            });
+
+            test('should not stay open for a menu that repeats itself', async () => {
+                play('first', minute);
+
+                // It starts over each time.
+                const timer = setInterval(() => play('first', minute), minute);
+
+                await pass(45 * minute);
+                clearInterval(timer);
+                expect(menu.close).toHaveBeenCalledTimes(1);
+            });
+
+            test('should count from the last key if that is later', async () => {
+                play('first', 15 * minute);
+                await pass(10 * minute);
+                receiver.send('MoveDown');
+                await expectCloseAfter(limit);
+            });
         });
 
         test('should not count keys without a menu', async () => {

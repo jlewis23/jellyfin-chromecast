@@ -7,12 +7,19 @@ import {
     BlurayMenuMessageReader,
     type BlurayMenuVideo
 } from './blurayMenuMessages';
-import type { DiscMenu, DiscMenuHost, DiscMenuKey } from './discMenu';
+import type {
+    DiscMenu,
+    DiscMenuHost,
+    DiscMenuKey,
+    DiscMenuVideo
+} from './discMenu';
 import { getErrorStatus, sendLastRequest, sendRequest } from './discMenuApi';
 import { wait } from './wait';
 
 /** How long to wait for an answer, in milliseconds. */
 const REQUEST_TIMEOUT = 10000;
+
+const TICKS_PER_MILLISECOND = 10000;
 
 /**
  * How long the updates may stop, in milliseconds. The server sends something at
@@ -70,6 +77,8 @@ export class BlurayMenu implements DiscMenu {
     private screen: HTMLElement | undefined;
     private sessionId: string | undefined;
     private video: BlurayMenuVideo | undefined;
+    // When it comes to its end, unless it loops.
+    private videoEnd = 0;
 
     constructor(
         api: Api,
@@ -154,6 +163,15 @@ export class BlurayMenu implements DiscMenu {
             this.hasShownMenu = true;
             this.post(`Keys/${key}`);
         }
+    }
+
+    getVideo(): DiscMenuVideo | null {
+        return this.video && this.video.LoopPositionTicks == null
+            ? {
+                  id: this.video.MediaSourceId,
+                  remainingTime: this.videoEnd - Date.now()
+              }
+            : null;
     }
 
     close(): void {
@@ -350,6 +368,11 @@ export class BlurayMenu implements DiscMenu {
                 if (message.video.Number !== this.lastVideoNumber) {
                     this.lastVideoNumber = message.video.Number;
                     this.video = message.video;
+                    this.videoEnd =
+                        Date.now() +
+                        (message.video.RunTimeTicks -
+                            message.video.StartPositionTicks) /
+                            TICKS_PER_MILLISECOND;
                     this.hasFailed = false;
                     this.hasReportedFailure = false;
                 }
